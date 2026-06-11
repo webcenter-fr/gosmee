@@ -702,6 +702,19 @@ func serve(c *cli.Context) error {
 		}
 	}
 
+	// Load auth configuration
+	authConfig, err := LoadAuthConfig(c.String("auth-config-file"))
+	if err != nil {
+		return fmt.Errorf("load auth config: %w", err)
+	}
+	if authConfig != nil {
+		secret := c.String("auth-session-secret")
+		if secret == "" {
+			return fmt.Errorf("--auth-session-secret is required when --auth-config-file is set")
+		}
+		sessionSecret = deriveSessionSecret(secret)
+	}
+
 	// Initialize the SSE server and event broker
 	events := sse.New()
 	events.AutoReplay = false
@@ -732,20 +745,50 @@ func serve(c *cli.Context) error {
 	// Apply IP restriction middleware ONLY to restricted router
 	restrictedRouter.Use(ipRestrictMiddleware(allowedRanges, c.Bool("trust-proxy")))
 
-	// Register all GET routes on the main router
+	// Register all GET routes on the main router (unprotected)
 	mainRouter.Get("/favicon.ico", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		_, _ = w.Write(faviconSVG)
 	})
-	mainRouter.Get("/", serveIndex(publicURL, footer, protectedChannels))
-	mainRouter.Get("/new", showNewURL(publicURL, protectedChannels))
-	mainRouter.Get(channelPath, serveIndex(publicURL, footer, protectedChannels))
 	mainRouter.Get("/version", retVersion)
 	mainRouter.Get("/health", retVersion)
 	mainRouter.Get("/livez", retVersion)
 
-	// SSE endpoint for event streaming
+	// SSE endpoint for event streaming (unprotected)
 	mainRouter.Get(eventsPath, handleEventsGet(eventBroker, protectedChannels, corsOrigin))
+
+	// Register protected GET routes (with auth if enabled) and auth routes
+	if authConfig != nil {
+		// Auth routes (unprotected)
+		mainRouter.Get("/login", LoginHandler(authConfig))
+		mainRouter.Post("/login", LoginHandler(authConfig))
+		mainRouter.Post("/logout", LogoutHandler())
+
+		for _, provider := range authConfig.OIDC.Providers {
+			if !authConfig.OIDC.Enabled {
+				continue
+			}
+			oidcHandler, err := NewOIDCHandler(provider, sessionSecret, publicURL)
+			if err != nil {
+				return fmt.Errorf("init OIDC handler for %s: %w", provider.ID, err)
+			}
+			mainRouter.Get("/auth/oidc/"+provider.ID+"/login", oidcHandler.LoginHandler())
+			mainRouter.Get("/auth/oidc/"+provider.ID+"/callback", oidcHandler.CallbackHandler())
+		}
+
+		// Protected GET routes behind auth middleware
+		mainRouter.Group(func(r chi.Router) {
+			r.Use(RequireAuth(authConfig))
+			r.Get("/", serveIndex(publicURL, footer, protectedChannels))
+			r.Get(channelPath, serveIndex(publicURL, footer, protectedChannels))
+			r.Get("/new", showNewURL(publicURL, protectedChannels))
+		})
+	} else {
+		// No auth: register GET routes unprotected
+		mainRouter.Get("/", serveIndex(publicURL, footer, protectedChannels))
+		mainRouter.Get(channelPath, serveIndex(publicURL, footer, protectedChannels))
+		mainRouter.Get("/new", showNewURL(publicURL, protectedChannels))
+	}
 
 	// Register POST routes on the restricted router
 	restrictedRouter.Post(channelPath, handleWebhookPost(c, events, eventBroker, c.StringSlice("webhook-signature")))
@@ -754,7 +797,6 @@ func serve(c *cli.Context) error {
 	// Create a final router which will route to the appropriate sub-router
 	finalRouter := chi.NewRouter()
 
-	// First mount the restrictedRouter to handle POST requests
 	finalRouter.Mount("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			restrictedRouter.ServeHTTP(w, r)

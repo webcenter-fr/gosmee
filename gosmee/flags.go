@@ -214,4 +214,14 @@ var serverFlags = []cli.Flag{
 		Value:   "*",
 		EnvVars: []string{"GOSMEE_CORS_ORIGIN"},
 	},
+	&cli.StringFlag{
+		Name:    "auth-config-file",
+		Usage:   "Path to JSON authentication configuration file",
+		EnvVars: []string{"GOSMEE_AUTH_CONFIG_FILE"},
+	},
+	&cli.StringFlag{
+		Name:    "auth-session-secret",
+		Usage:   "Secret key for signing session cookies (32+ chars)",
+		EnvVars: []string{"GOSMEE_AUTH_SESSION_SECRET"},
+	},
 }
