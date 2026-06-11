@@ -155,8 +155,10 @@ Key configuration:
 
 - Set `--public-url` to your actual domain where the service will be exposed
 - Configure an Ingress with TLS or use a service mesh for production use
-- For security, consider using `--webhook-signature` and `--allowed-ips` options
-- Only add `--trust-proxy` when your Ingress is the sole path to gosmee and overwrites `X-Forwarded-For` / `X-Real-IP`; otherwise the allowlist can be bypassed by spoofed headers (see [SECURITY.md](./SECURITY.md#trusting-proxy-headers-safely))
+- Set `--raft-dir` to a persistent volume for Raft data durability
+- Add `--bootstrap-config-file` pointing to a ConfigMap or Secret with your bootstrap configuration
+- For security, configure webhook signatures, allowed IPs, and auth via `bootstrap.yaml` or Admin UI
+- Configure `trust_proxy` in global config when your Ingress is the sole path to gosmee and overwrites `X-Forwarded-For` / `X-Real-IP`; otherwise the allowlist can be bypassed by spoofed headers (see [SECURITY.md](./SECURITY.md#trusting-proxy-headers-safely))
 
 #### Client Deployment
 
@@ -335,7 +337,67 @@ By default, `gosmee server` binds to `localhost` on port `3333`. For practical u
 
 For security, you can use Let's Encrypt certificates with the `--tls-cert` and `--tls-key` flags.
 
+Configuration is managed through the Raft consensus store, bootstrapped via `bootstrap.yaml` or managed through the Admin UI at `/admin`.
+
 There are many flags available - check them with `gosmee server --help`.
+
+#### Bootstrap Configuration
+
+On first boot, pass a `bootstrap.yaml` file to initialize the Raft store with an admin user, projects, and global settings:
+
+```shell
+gosmee server --bootstrap-config-file /etc/gosmee/bootstrap.yaml
+```
+
+Example `bootstrap.yaml`:
+
+```yaml
+global:
+  server:
+    session_secret: "your-32-byte-hex-secret"
+    cors_origin: "https://dashboard.example.com"
+    max_body_size: 26214400
+    trust_proxy: true
+  defaults:
+    webhook_signatures: ["global-webhook-secret"]
+    allowed_ips: ["192.30.252.0/22"]
+    replay_token: "global-replay-token"
+users:
+  - username: admin
+    password: "your-strong-password"
+    roles: ["admin"]
+    projects: ["*"]
+projects:
+  - id: my-project
+    name: My Project
+    webhook_signatures: ["project-specific-secret"]
+    allowed_ips: ["10.0.0.0/8"]
+```
+
+The bootstrap file is read **once** on the very first boot when the Raft store is empty. After that, use the Admin UI or API to manage configuration.
+
+#### Raft Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `--raft-dir` | `./raft-data` | Raft data directory (BoltDB stores) |
+| `--raft-node-id` | `node1` | Unique Raft node ID |
+| `--raft-bind-addr` | `127.0.0.1:6001` | Raft TCP bind address for inter-node communication |
+| `--raft-peers` | | Other Raft node IDs and addresses (node2=addr:port,node3=addr:port) |
+| `--bootstrap-config-file` | | Path to bootstrap YAML/JSON config file (read once when FSM is empty) |
+
+#### Admin UI
+
+The Admin UI at `/admin` provides a web interface for managing:
+
+- Projects (create, update, delete)
+- Users and their roles
+- Global configuration
+- RBAC roles and bindings
+
+Access to the Admin UI requires a valid session (login via `/login`). On first boot with no users, create an admin user via `bootstrap.yaml`.
+
+#### Using Your Server
 
 To use your server in normal plaintext mode, access it with a URL format like:
 
@@ -352,36 +414,23 @@ http://localhost:3333/NqybHcEi
 
 #### Protected client channels
 
-If you want specific channels to be key-protected, provide `--encrypted-channels-file`. Only the channels listed in that file require authorized client keys and encrypted SSE delivery. All other gosmee channels continue to work in legacy plaintext mode.
+If you want specific channels to be key-protected, enable `encryption_enabled` on the project via `bootstrap.yaml` or Admin UI, and add authorized client public keys in `encryption_public_keys`. Only channels with encryption enabled require authorized client keys and encrypted SSE delivery. All other gosmee channels continue to work in legacy plaintext mode.
 
-Example protected-channel config:
+Example project with encryption:
 
-```json
-{
-  "channels": {
-    "customer-a-channel": {
-      "allowed_public_keys": [
-        "CLIENT_PUBLIC_KEY_1",
-        "CLIENT_PUBLIC_KEY_2"
-      ]
-    }
-  }
-}
+```yaml
+projects:
+  - id: customer-a-channel
+    name: Customer A
+    encryption_enabled: true
+    encryption_public_keys:
+      - "CLIENT_PUBLIC_KEY_1"
+      - "CLIENT_PUBLIC_KEY_2"
 ```
-
-Start the server with that config:
-
-```shell
-gosmee server --encrypted-channels-file /etc/gosmee/channels.json --public-url https://myserverurl
-```
-
-For a protected channel, configure the webhook to post to:
-
-<https://myserverurl/customer-a-channel>
 
 Important:
 
-- Only channels listed in `--encrypted-channels-file` are protected.
+- Only projects with `encryption_enabled: true` are protected.
 - A protected channel only delivers to clients whose public key is listed for that channel.
 - Unauthorized subscribers to a protected channel receive a generic not-found response.
 - The built-in browser UI and `/new` remain available for plaintext channels, but protected channels are not exposed through the browser UI.
@@ -418,7 +467,7 @@ Running gosmee server behind nginx requires some configuration:
 ```
 
 > [!IMPORTANT]
-> If you run gosmee with `--trust-proxy` (required for `--allowed-ips` to work behind a proxy), the proxy must be the only way to reach gosmee and must **overwrite** the forwarded headers. The examples above bind/proxy to `127.0.0.1:3333`, so keep that port off the public internet (do not publish it directly).
+> If you run gosmee with `trust_proxy: true` in global config (required for IP allowlisting to work behind a proxy), the proxy must be the only way to reach gosmee and must **overwrite** the forwarded headers. The examples above bind/proxy to `127.0.0.1:3333`, so keep that port off the public internet (do not publish it directly).
 >
 > The nginx snippet sets `X-Forwarded-For $remote_addr` (the connection address) rather than `$proxy_add_x_forwarded_for`. The latter *appends* to any client-supplied `X-Forwarded-For`, which would leave an attacker-controlled value first — and gosmee trusts the first entry. See [SECURITY.md](./SECURITY.md#trusting-proxy-headers-safely) for details.
 
@@ -426,8 +475,11 @@ Note: Long-running connections may occasionally cause errors with nginx. Contrib
 
 #### Security
 
-- `--replay-token` / `GOSMEE_REPLAY_TOKEN`: Require `Authorization: Bearer <token>` on `POST /replay/{channel}`. When set, the web UI will prompt for the token when you click Replay (stored in browser sessionStorage for convenience). When not set, the replay endpoint remains open for backward compatibility.
-- `--cors-origin` / `GOSMEE_CORS_ORIGIN`: Controls `Access-Control-Allow-Origin` for the SSE stream. Default is `*` (any origin can connect). Set a specific origin to restrict access. Set an empty string to omit the header entirely (same-origin only).
+- Replay tokens: configure `replay_token` per-project or globally via `bootstrap.yaml` or Admin UI. Require `Authorization: Bearer <token>` on `POST /replay/{channel}`.
+- CORS origin: configure `cors_origin` in global config via `bootstrap.yaml` or Admin UI. Controls `Access-Control-Allow-Origin` for the SSE stream. Default is `*`.
+- Authentication: users with passwords (bcrypt), OIDC providers, session-based login. HMAC-SHA256 signed cookies with 24h expiry.
+- RBAC: role-based access control with three default roles (`admin`, `project_admin`, `project_viewer`). Custom roles via API.
+- All configuration is stored in the Raft consensus store and managed via Admin UI or `bootstrap.yaml`.
 
 For a full security reference — including webhook signature validation, IP restrictions, payload limits, channel name protection, and encrypted channels — see [SECURITY.md](./SECURITY.md).
 
@@ -512,7 +564,11 @@ Gosmee is webhook-specific. For other tunnelling solutions, check <https://githu
 
 ## Caveats
 
-This tool is intended for local development and testing environments only. It hasn't undergone thorough security and performance reviews and should not be deployed in production systems.
+- Auth and RBAC are now production-grade features. The Admin UI at `/admin` provides session-based authentication, OIDC support, and role-based access control.
+- Raft provides a multi-node consensus layer for high availability, but there is no built-in TLS for Raft inter-node communication. Run Raft on private network interfaces and protect the Raft port with firewalls.
+- Recovery from a full cluster failure requires operator intervention (restore from snapshot or re-initialize the Raft cluster).
+- Protected channels with encryption are only available when using gosmee's own server (not smee.io).
+- This tool is primarily intended for development and testing environments. It hasn't undergone thorough security and performance reviews for all production deployment scenarios.
 
 [smee-sidecar](https://github.com/konflux-ci/smee-sidecar) is a service intended for monitoring gosmee deployments. It provides active health checks to verify that gosmee is serving requests.
 

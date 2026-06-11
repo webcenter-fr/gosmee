@@ -147,29 +147,10 @@ var serverFlags = []cli.Flag{
 		Value:   defaultServerPort,
 		Usage:   "Port to listen on",
 	},
-	&cli.StringSliceFlag{
-		Name:    "allowed-ips",
-		Usage:   "CIDR ranges or IP addresses to allow webhook requests from. Can be specified multiple times. If not specified, all IPs are allowed",
-		EnvVars: []string{"GOSMEE_ALLOWED_IPS"},
-	},
-	&cli.BoolFlag{
-		Name:    "trust-proxy",
-		Usage:   "Trust X-Forwarded-For and X-Real-IP headers for client IP",
-		Value:   false,
-		EnvVars: []string{"GOSMEE_TRUST_PROXY"},
-	},
 	&cli.BoolFlag{
 		Name:  "auto-cert",
 		Value: false,
 		Usage: "Automatically generate letsencrypt certs",
-	},
-	&cli.StringFlag{
-		Name:  "footer",
-		Usage: "An HTML string to show in footer for copyright and author",
-	},
-	&cli.StringFlag{
-		Name:  "footer-file",
-		Usage: "An HTML file to show in footer for copyright and author",
 	},
 	&cli.StringFlag{
 		Name:    "address",
@@ -187,41 +168,32 @@ var serverFlags = []cli.Flag{
 		Usage:   "TLS key file",
 		EnvVars: []string{"GOSMEE_TLS_KEY"},
 	},
+	&cli.StringFlag{
+		Name:    "raft-dir",
+		Usage:   "Raft data directory (BoltDB stores)",
+		Value:   "./raft-data",
+		EnvVars: []string{"GOSMEE_RAFT_DIR"},
+	},
+	&cli.StringFlag{
+		Name:    "raft-node-id",
+		Usage:   "Unique Raft node ID",
+		Value:   "node1",
+		EnvVars: []string{"GOSMEE_RAFT_NODE_ID"},
+	},
+	&cli.StringFlag{
+		Name:    "raft-bind-addr",
+		Usage:   "Raft TCP bind address for inter-node communication",
+		Value:   "127.0.0.1:6001",
+		EnvVars: []string{"GOSMEE_RAFT_BIND_ADDR"},
+	},
 	&cli.StringSliceFlag{
-		Name:    "webhook-signature",
-		Usage:   "Secret tokens to validate webhook signatures (GitHub, GitLab and many others). Can be specified multiple times",
-		EnvVars: []string{"GOSMEE_WEBHOOK_SIGNATURE"},
+		Name:    "raft-peers",
+		Usage:   "Other Raft node IDs and addresses (node2=addr:port,node3=addr:port). Not needed for single-node",
+		EnvVars: []string{"GOSMEE_RAFT_PEERS"},
 	},
 	&cli.StringFlag{
-		Name:    "replay-token",
-		Usage:   "Bearer token required to authenticate replay requests to POST /replay/{channel}. When not set, the replay endpoint remains open for backward compatibility",
-		EnvVars: []string{"GOSMEE_REPLAY_TOKEN"},
-	},
-	&cli.IntFlag{
-		Name:    "max-body-size",
-		Usage:   "Maximum body size in bytes for incoming webhooks",
-		Value:   26214400, // 25MB
-		EnvVars: []string{"GOSMEE_MAX_BODY_SIZE"},
-	},
-	&cli.StringFlag{
-		Name:    "encrypted-channels-file",
-		Usage:   "Optional JSON file describing protected channel IDs and allowed client public keys",
-		EnvVars: []string{"GOSMEE_ENCRYPTED_CHANNELS_FILE"},
-	},
-	&cli.StringFlag{
-		Name:    "cors-origin",
-		Usage:   "CORS origin for SSE endpoint. Set a specific origin (e.g. https://example.com) to restrict which websites can connect to the SSE stream; set empty string to omit Access-Control-Allow-Origin entirely (same-origin only)",
-		Value:   "*",
-		EnvVars: []string{"GOSMEE_CORS_ORIGIN"},
-	},
-	&cli.StringFlag{
-		Name:    "auth-config-file",
-		Usage:   "Path to JSON authentication configuration file",
-		EnvVars: []string{"GOSMEE_AUTH_CONFIG_FILE"},
-	},
-	&cli.StringFlag{
-		Name:    "auth-session-secret",
-		Usage:   "Secret key for signing session cookies (32+ chars)",
-		EnvVars: []string{"GOSMEE_AUTH_SESSION_SECRET"},
+		Name:    "bootstrap-config-file",
+		Usage:   "Path to bootstrap YAML/JSON config file (read once when FSM is empty)",
+		EnvVars: []string{"GOSMEE_BOOTSTRAP_CONFIG_FILE"},
 	},
 }

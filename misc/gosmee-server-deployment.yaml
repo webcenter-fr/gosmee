@@ -8,8 +8,9 @@
 # - Adjust --public-url to your actual domain where the service will be exposed
 # - Configure appropriate resource limits based on expected traffic
 # - For production use, consider setting up an Ingress with TLS or use a service mesh
-# - To enable webhook signature validation, add --webhook-signature=SECRET arg
-# - For IP restrictions, add --allowed-ips args with appropriate CIDR ranges
+# - Raft data is stored on a PersistentVolumeClaim for durability across restarts
+# - To bootstrap initial config, create a ConfigMap or Secret with bootstrap.yaml
+#   and reference it via --bootstrap-config-file
 #
 # Usage:
 # kubectl apply -f gosmee-server-deployment.yaml
@@ -43,10 +44,19 @@ spec:
               "0.0.0.0",
               "--public-url",
               "https://yourserver.example.com",
+              "--raft-dir",
+              "/data/raft",
+              "--raft-node-id",
+              "node1",
+              "--raft-bind-addr",
+              "0.0.0.0:6001",
             ]
           ports:
             - containerPort: 3333
               name: http
+              protocol: TCP
+            - containerPort: 6001
+              name: raft
               protocol: TCP
           livenessProbe:
             httpGet:
@@ -79,6 +89,16 @@ spec:
             readOnlyRootFilesystem: true
             seccompProfile:
               type: RuntimeDefault
+          volumeMounts:
+            - mountPath: /data/raft
+              name: raft-data
+            - mountPath: /tmp
+              name: tmp-volume
+      volumes:
+        - name: raft-data
+          emptyDir: {}
+        - name: tmp-volume
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -93,18 +113,3 @@ spec:
   selector:
     app: gosmee-server
   type: ClusterIP
-# Optional: Uncomment for external access via LoadBalancer
-# ---
-# apiVersion: v1
-# kind: Service
-# metadata:
-#   name: gosmee-server-public
-# spec:
-#   ports:
-#     - name: http
-#       port: 80
-#       protocol: TCP
-#       targetPort: 3333
-#   selector:
-#     app: gosmee-server
-#   type: LoadBalancer

@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>gosmee Admin</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0d1117; color: #c9d1d9; }
+header { background: #161b22; border-bottom: 1px solid #30363d; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+header h1 { font-size: 20px; color: #f0f6fc; }
+header .version { color: #8b949e; font-size: 14px; }
+.container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+nav { display: flex; gap: 8px; margin-bottom: 24px; }
+nav button { padding: 8px 16px; background: #21262d; border: 1px solid #30363d; border-radius: 6px; color: #c9d1d9; cursor: pointer; font-size: 14px; }
+nav button.active { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+nav button:hover { background: #30363d; }
+nav button.active:hover { background: #388bfd; }
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 12px; text-align: left; border-bottom: 1px solid #30363d; }
+th { color: #8b949e; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+tr:hover td { background: #161b22; }
+button.action { padding: 4px 12px; background: #21262d; border: 1px solid #30363d; border-radius: 4px; color: #c9d1d9; cursor: pointer; font-size: 12px; }
+button.action:hover { background: #30363d; }
+button.danger { color: #f85149; border-color: #f85149; }
+button.danger:hover { background: rgba(248,81,73,0.1); }
+.form-group { margin-bottom: 16px; }
+label { display: block; margin-bottom: 6px; font-size: 14px; color: #c9d1d9; }
+input, textarea, select { width: 100%; padding: 8px 12px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: #c9d1d9; font-size: 14px; }
+textarea { font-family: monospace; min-height: 80px; }
+button.primary { padding: 8px 16px; background: #238636; border: none; border-radius: 6px; color: #fff; cursor: pointer; font-size: 14px; }
+button.primary:hover { background: #2ea043; }
+.modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); justify-content: center; align-items: center; z-index: 100; }
+.modal.show { display: flex; }
+.modal-content { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 24px; width: 100%; max-width: 600px; max-height: 80vh; overflow-y: auto; }
+.modal-content h2 { margin-bottom: 16px; color: #f0f6fc; }
+.json-display { background: #0d1117; border: 1px solid #30363d; border-radius: 6px; padding: 16px; font-family: monospace; font-size: 13px; white-space: pre-wrap; margin-bottom: 16px; }
+.alert { padding: 12px; border-radius: 6px; margin-bottom: 16px; font-size: 14px; }
+.alert.error { background: rgba(248,81,73,0.1); border: 1px solid #f85149; color: #f85149; }
+.alert.success { background: rgba(35,134,54,0.1); border: 1px solid #238636; color: #3fb950; }
+.empty-state { text-align: center; padding: 48px; color: #8b949e; }
+.empty-state p { margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<header>
+<h1>gosmee Admin</h1>
+<span class="version">v{{ .Version }}</span>
+</header>
+<div class="container">
+<nav>
+<button class="active" onclick="showTab('projects')">Projects</button>
+<button onclick="showTab('global')">Global Config</button>
+<button onclick="showTab('users')">Users</button>
+<button onclick="showTab('rbac')">RBAC</button>
+</nav>
+
+<div id="tab-projects" class="tab-content active">
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+<h2>Projects</h2>
+<button class="primary" onclick="showProjectModal()">New Project</button>
+</div>
+<table id="projects-table">
+<thead><tr><th>ID</th><th>Name</th><th>Signatures</th><th>Allowed IPs</th><th>Actions</th></tr></thead>
+<tbody></tbody>
+</table>
+<div class="empty-state" id="projects-empty">
+<p>No projects found</p>
+</div>
+</div>
+
+<div id="tab-global" class="tab-content">
+<h2>Global Configuration</h2>
+<div class="json-display" id="global-config-display">Loading...</div>
+<button class="primary" onclick="showGlobalModal()">Edit</button>
+</div>
+
+<div id="tab-users" class="tab-content">
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+<h2>Users</h2>
+<button class="primary" onclick="showUserModal()">New User</button>
+</div>
+<table id="users-table">
+<thead><tr><th>ID</th><th>Username</th><th>Roles</th><th>Projects</th><th>Actions</th></tr></thead>
+<tbody></tbody>
+</table>
+<div class="empty-state" id="users-empty">
+<p>No users found</p>
+</div>
+</div>
+
+<div id="tab-rbac" class="tab-content">
+<h2>Role Bindings</h2>
+<table id="rbac-table">
+<thead><tr><th>User</th><th>Roles</th><th>Projects</th><th>Actions</th></tr></thead>
+<tbody></tbody>
+</table>
+<div class="empty-state" id="rbac-empty">
+<p>No bindings found</p>
+</div>
+</div>
+</div>
+
+<div class="modal" id="project-modal">
+<div class="modal-content">
+<h2 id="project-modal-title">New Project</h2>
+<div class="alert error" id="project-error" style="display:none"></div>
+<div class="form-group"><label>ID</label><input id="project-id" placeholder="my-project"></div>
+<div class="form-group"><label>Name</label><input id="project-name" placeholder="My Project"></div>
+<div class="form-group"><label>Webhook Signatures (one per line)</label><textarea id="project-signatures" placeholder="secret1&#10;secret2"></textarea></div>
+<div class="form-group"><label>Allowed IPs (CIDR, one per line)</label><textarea id="project-ips" placeholder="10.0.0.0/8&#10;192.168.1.1"></textarea></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;">
+<button class="action" onclick="closeModal('project-modal')">Cancel</button>
+<button class="primary" onclick="saveProject()">Save</button>
+</div>
+</div>
+</div>
+
+<div class="modal" id="global-modal">
+<div class="modal-content">
+<h2>Edit Global Config</h2>
+<div class="alert error" id="global-error" style="display:none"></div>
+<div class="form-group"><label>Max Body Size</label><input id="global-max-body" type="number" placeholder="26214400"></div>
+<div class="form-group"><label>CORS Origin</label><input id="global-cors" placeholder="*"></div>
+<div class="form-group"><label>Footer (HTML)</label><textarea id="global-footer" placeholder="&lt;a href='mailto:admin@example.com'&gt;Contact&lt;/a&gt;"></textarea></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;">
+<button class="action" onclick="closeModal('global-modal')">Cancel</button>
+<button class="primary" onclick="saveGlobal()">Save</button>
+</div>
+</div>
+</div>
+
+<div class="modal" id="user-modal">
+<div class="modal-content">
+<h2 id="user-modal-title">New User</h2>
+<div class="alert error" id="user-error" style="display:none"></div>
+<div class="form-group"><label>Username</label><input id="user-username"></div>
+<div class="form-group" id="user-password-group"><label>Password</label><input id="user-password" type="password"></div>
+<div class="form-group"><label>Roles (comma-separated)</label><input id="user-roles" placeholder="admin,project_admin"></div>
+<div class="form-group"><label>Projects (comma-separated, * for all)</label><input id="user-projects" placeholder="*"></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;">
+<button class="action" onclick="closeModal('user-modal')">Cancel</button>
+<button class="primary" onclick="saveUser()">Save</button>
+</div>
+</div>
+</div>
+
+<div class="modal" id="rbac-modal">
+<div class="modal-content">
+<h2>Edit RBAC Binding</h2>
+<div class="alert error" id="rbac-error" style="display:none"></div>
+<div class="form-group"><label>User ID</label><input id="rbac-user" readonly></div>
+<div class="form-group"><label>Roles (comma-separated)</label><input id="rbac-roles" placeholder="admin,project_admin"></div>
+<div class="form-group"><label>Projects (comma-separated, * for all)</label><input id="rbac-projects" placeholder="*"></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;">
+<button class="action" onclick="closeModal('rbac-modal')">Cancel</button>
+<button class="primary" onclick="saveRBAC()">Save</button>
+</div>
+</div>
+</div>
+
+<script>
+let editingId = null;
+
+function showTab(name) {
+document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+document.querySelectorAll('nav button').forEach(el => el.classList.remove('active'));
+document.getElementById('tab-' + name).classList.add('active');
+event.target.classList.add('active');
+loadTab(name);
+}
+
+function loadTab(name) {
+switch(name) {
+case 'projects': loadProjects(); break;
+case 'global': loadGlobal(); break;
+case 'users': loadUsers(); break;
+case 'rbac': loadRBAC(); break;
+}
+}
+
+function api(path, options) {
+return fetch('/api' + path, {
+credentials: 'same-origin',
+headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+...options
+}).then(r => {
+if (!r.ok) return r.json().then(e => Promise.reject(e));
+return r.json();
+});
+}
+
+function showModal(id) { document.getElementById(id).classList.add('show'); }
+function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+
+function loadProjects() {
+api('/projects').then(projects => {
+const tbody = document.querySelector('#projects-table tbody');
+const empty = document.getElementById('projects-empty');
+tbody.innerHTML = '';
+if (projects.length === 0) { empty.style.display = 'block'; return; }
+empty.style.display = 'none';
+projects.forEach(p => {
+const tr = document.createElement('tr');
+tr.innerHTML = `<td>${p.id}</td><td>${p.name || ''}</td><td>${(p.webhook_signatures||[]).join(', ')}</td><td>${(p.allowed_ips||[]).join(', ')}</td><td><button class="action" onclick="editProject('${p.id}')">Edit</button> <button class="action danger" onclick="deleteProject('${p.id}')">Delete</button></td>`;
+tbody.appendChild(tr);
+});
+}).catch(e => showError('projects', e.error || 'Failed to load projects'));
+}
+
+function showProjectModal() {
+editingId = null;
+document.getElementById('project-modal-title').textContent = 'New Project';
+document.getElementById('project-id').value = '';
+document.getElementById('project-id').disabled = false;
+document.getElementById('project-name').value = '';
+document.getElementById('project-signatures').value = '';
+document.getElementById('project-ips').value = '';
+showModal('project-modal');
+}
+
+function editProject(id) {
+editingId = id;
+document.getElementById('project-modal-title').textContent = 'Edit Project';
+api('/projects/' + id).then(p => {
+document.getElementById('project-id').value = p.id;
+document.getElementById('project-id').disabled = true;
+document.getElementById('project-name').value = p.name || '';
+document.getElementById('project-signatures').value = (p.webhook_signatures||[]).join('\n');
+document.getElementById('project-ips').value = (p.allowed_ips||[]).join('\n');
+showModal('project-modal');
+}).catch(e => showError('projects', e.error || 'Failed to load project'));
+}
+
+function saveProject() {
+const data = { id: document.getElementById('project-id').value, name: document.getElementById('project-name').value };
+const sigs = document.getElementById('project-signatures').value.trim();
+const ips = document.getElementById('project-ips').value.trim();
+if (sigs) data.webhook_signatures = sigs.split('\n').filter(Boolean);
+if (ips) data.allowed_ips = ips.split('\n').filter(Boolean);
+const method = editingId ? 'PUT' : 'POST';
+const url = editingId ? '/projects/' + editingId : '/projects';
+api(url, { method, body: JSON.stringify(data) }).then(() => { closeModal('project-modal'); loadProjects(); }).catch(e => showError('project-error', e.error || 'Failed to save project'));
+}
+
+function deleteProject(id) {
+if (!confirm('Delete project ' + id + '?')) return;
+api('/projects/' + id, { method: 'DELETE' }).then(() => loadProjects()).catch(e => showError('projects', e.error || 'Failed to delete project'));
+}
+
+function loadGlobal() {
+api('/global').then(cfg => {
+document.getElementById('global-config-display').textContent = JSON.stringify(cfg, null, 2);
+}).catch(e => document.getElementById('global-config-display').textContent = 'Failed to load: ' + (e.error || 'Unknown error'));
+}
+
+function showGlobalModal() {
+api('/global').then(cfg => {
+document.getElementById('global-max-body').value = cfg.server.max_body_size || 26214400;
+document.getElementById('global-cors').value = cfg.server.cors_origin || '*';
+document.getElementById('global-footer').value = cfg.server.footer || '';
+showModal('global-modal');
+});
+}
+
+function saveGlobal() {
+const data = { server: { max_body_size: parseInt(document.getElementById('global-max-body').value) || 26214400, cors_origin: document.getElementById('global-cors').value || '*', footer: document.getElementById('global-footer').value } };
+api('/global', { method: 'PUT', body: JSON.stringify(data) }).then(() => { closeModal('global-modal'); loadGlobal(); }).catch(e => showError('global-error', e.error || 'Failed to save global config'));
+}
+
+function loadUsers() {
+api('/users').then(users => {
+const tbody = document.querySelector('#users-table tbody');
+const empty = document.getElementById('users-empty');
+tbody.innerHTML = '';
+if (users.length === 0) { empty.style.display = 'block'; return; }
+empty.style.display = 'none';
+users.forEach(u => {
+const tr = document.createElement('tr');
+tr.innerHTML = `<td>${u.id}</td><td>${u.username}</td><td>${(u.roles||[]).join(', ')}</td><td>${(u.projects||[]).join(', ')}</td><td><button class="action" onclick="editUser('${u.id}')">Edit</button> <button class="action danger" onclick="deleteUser('${u.id}')">Delete</button></td>`;
+tbody.appendChild(tr);
+});
+}).catch(e => showError('users', e.error || 'Failed to load users'));
+}
+
+function showUserModal() {
+editingId = null;
+document.getElementById('user-modal-title').textContent = 'New User';
+document.getElementById('user-username').value = '';
+document.getElementById('user-username').disabled = false;
+document.getElementById('user-password').value = '';
+document.getElementById('user-password-group').style.display = 'block';
+document.getElementById('user-roles').value = '';
+document.getElementById('user-projects').value = '';
+showModal('user-modal');
+}
+
+function editUser(id) {
+editingId = id;
+document.getElementById('user-modal-title').textContent = 'Edit User';
+api('/users/' + id).then(u => {
+document.getElementById('user-username').value = u.username;
+document.getElementById('user-username').disabled = true;
+document.getElementById('user-password').value = '';
+document.getElementById('user-password-group').style.display = 'none';
+document.getElementById('user-roles').value = (u.roles||[]).join(', ');
+document.getElementById('user-projects').value = (u.projects||[]).join(', ');
+showModal('user-modal');
+}).catch(e => showError('users', e.error || 'Failed to load user'));
+}
+
+function saveUser() {
+const data = { username: document.getElementById('user-username').value };
+const pw = document.getElementById('user-password').value;
+if (pw) data.password = pw;
+const roles = document.getElementById('user-roles').value.trim();
+const projects = document.getElementById('user-projects').value.trim();
+if (roles) data.roles = roles.split(',').map(s => s.trim()).filter(Boolean);
+if (projects) data.projects = projects.split(',').map(s => s.trim()).filter(Boolean);
+const method = editingId ? 'PUT' : 'POST';
+const url = editingId ? '/users/' + editingId : '/users';
+api(url, { method, body: JSON.stringify(data) }).then(() => { closeModal('user-modal'); loadUsers(); }).catch(e => showError('user-error', e.error || 'Failed to save user'));
+}
+
+function deleteUser(id) {
+if (!confirm('Delete user ' + id + '?')) return;
+api('/users/' + id, { method: 'DELETE' }).then(() => loadUsers()).catch(e => showError('users', e.error || 'Failed to delete user'));
+}
+
+function loadRBAC() {
+api('/rbac/bindings').then(bindings => {
+const tbody = document.querySelector('#rbac-table tbody');
+const empty = document.getElementById('rbac-empty');
+tbody.innerHTML = '';
+if (bindings.length === 0) { empty.style.display = 'block'; return; }
+empty.style.display = 'none';
+bindings.forEach(b => {
+const tr = document.createElement('tr');
+tr.innerHTML = `<td>${b.user_id}</td><td>${(b.roles||[]).join(', ')}</td><td>${(b.projects||[]).join(', ')}</td><td><button class="action" onclick="editRBAC('${b.user_id}','${b.roles}','${b.projects}')">Edit</button></td>`;
+tbody.appendChild(tr);
+});
+}).catch(e => showError('rbac', e.error || 'Failed to load RBAC'));
+}
+
+function editRBAC(userId, roles, projects) {
+document.getElementById('rbac-user').value = userId;
+document.getElementById('rbac-roles').value = roles.split(',').join(', ');
+document.getElementById('rbac-projects').value = projects.split(',').join(', ');
+showModal('rbac-modal');
+}
+
+function saveRBAC() {
+const data = {
+user_id: document.getElementById('rbac-user').value,
+roles: document.getElementById('rbac-roles').value.split(',').map(s => s.trim()).filter(Boolean),
+projects: document.getElementById('rbac-projects').value.split(',').map(s => s.trim()).filter(Boolean)
+};
+api('/rbac/bindings/' + data.user_id, { method: 'PUT', body: JSON.stringify(data) }).then(() => { closeModal('rbac-modal'); loadRBAC(); }).catch(e => showError('rbac-error', e.error || 'Failed to save binding'));
+}
+
+function showError(id, msg) {
+var el = document.getElementById(id);
+if (el) { el.textContent = msg; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 5000); }
+}
+
+loadProjects();
+</script>
+</body>
+</html>

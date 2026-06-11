@@ -7,21 +7,21 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"flag"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/r3labs/sse/v2"
-	"github.com/urfave/cli/v2"
 	"gotest.tools/v3/assert"
+
+	"github.com/chmouel/gosmee/gosmee/store"
+	"github.com/chmouel/gosmee/gosmee/store/storetest"
 )
 
 func TestEventBroker(t *testing.T) {
@@ -215,23 +215,15 @@ func TestWebhookSignatureValidation(t *testing.T) {
 	})
 }
 
-func newTestContext() *cli.Context {
-	app := cli.NewApp()
-	flagSet := flag.NewFlagSet("test", 0)
-	flagSet.Int("max-body-size", 26214400, "doc")
-	flagSet.String("replay-token", "", "doc")
-	return cli.NewContext(app, flagSet, nil)
-}
-
 func TestHandleWebhookPost(t *testing.T) {
 	// Set up router, SSE server, and event broker
 	router := chi.NewRouter()
 	events := sse.New()
 	eventBroker := NewEventBroker()
-	ctx := newTestContext()
+	rs := storetest.NewRaftStore(t)
 
 	// Set up the webhook endpoint
-	router.Post("/webhook/{channel}", handleWebhookPost(ctx, events, eventBroker, []string{}))
+	router.Post("/webhook/{channel}", handleWebhookPost(events, eventBroker, rs))
 
 	t.Run("Valid Webhook", func(t *testing.T) {
 		// Create a subscriber to verify event was published
@@ -256,7 +248,7 @@ func TestHandleWebhookPost(t *testing.T) {
 		rctx.URLParams.Add("channel", "test-channel")
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
-		handler := handleWebhookPost(ctx, events, eventBroker, []string{})
+		handler := handleWebhookPost(events, eventBroker, rs)
 		handler(w, req)
 
 		// Check response
@@ -300,7 +292,7 @@ func TestHandleWebhookPost(t *testing.T) {
 		rctx.URLParams.Add("channel", "unknown-channel")
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
-		handler := handleWebhookPost(ctx, events, eventBroker, []string{})
+		handler := handleWebhookPost(events, eventBroker, rs)
 		handler(w, req)
 
 		resp := w.Result()
@@ -317,7 +309,7 @@ func TestHandleWebhookPost(t *testing.T) {
 		rctx.URLParams.Add("channel", "test-channel")
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
-		handler := handleWebhookPost(ctx, events, eventBroker, []string{})
+		handler := handleWebhookPost(events, eventBroker, rs)
 		handler(w, req)
 
 		resp := w.Result()
@@ -337,7 +329,7 @@ func TestHandleWebhookPost(t *testing.T) {
 		rctx.URLParams.Add("channel", "test-channel")
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
-		handler := handleWebhookPost(ctx, events, eventBroker, []string{})
+		handler := handleWebhookPost(events, eventBroker, rs)
 		handler(w, req)
 
 		resp := w.Result()
@@ -345,8 +337,13 @@ func TestHandleWebhookPost(t *testing.T) {
 	})
 
 	t.Run("Signature Validation", func(t *testing.T) {
-		secrets := []string{"test-secret"}
 		payload := []byte(`{"event":"test"}`)
+
+		// Create project with webhook signature in store
+		assert.NilError(t, rs.CreateProject(&store.Project{
+			ID:                "test-channel",
+			WebhookSignatures: []string{"test-secret"},
+		}))
 
 		// Valid signature
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/webhook/test-channel", bytes.NewReader(payload))
@@ -359,7 +356,7 @@ func TestHandleWebhookPost(t *testing.T) {
 		rctx.URLParams.Add("channel", "test-channel")
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
-		handler := handleWebhookPost(ctx, events, eventBroker, secrets)
+		handler := handleWebhookPost(events, eventBroker, rs)
 		handler(w, req)
 
 		resp := w.Result()
@@ -376,7 +373,7 @@ func TestHandleWebhookPost(t *testing.T) {
 		rctx.URLParams.Add("channel", "test-channel")
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
-		handler = handleWebhookPost(ctx, events, eventBroker, secrets)
+		handler = handleWebhookPost(events, eventBroker, rs)
 		handler(w, req)
 
 		resp = w.Result()
@@ -393,8 +390,14 @@ func TestHandleReplayPost(t *testing.T) {
 		subscriber := eventBroker.Subscribe("test-channel", nil)
 		defer eventBroker.Unsubscribe("test-channel", subscriber)
 
-		ctx := newTestContext()
-		assert.NilError(t, ctx.Set("replay-token", replayToken))
+		rs := storetest.NewRaftStore(t)
+		if replayToken != "" {
+			assert.NilError(t, rs.SetSessionSecret(replayToken))
+			assert.NilError(t, rs.CreateProject(&store.Project{
+				ID:          "test-channel",
+				ReplayToken: replayToken,
+			}))
+		}
 
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/replay/test-channel", strings.NewReader(`{"event":"replay"}`))
 		req.Header.Set("Content-Type", contentType)
@@ -407,7 +410,7 @@ func TestHandleReplayPost(t *testing.T) {
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
 		w := httptest.NewRecorder()
-		handler := handleReplayPost(ctx, events, eventBroker)
+		handler := handleReplayPost(events, eventBroker, rs)
 		handler(w, req)
 
 		if w.Code == http.StatusAccepted {
@@ -458,7 +461,8 @@ func TestHandleEventsGet(t *testing.T) {
 		"test-channel": {allowedKey},
 	})
 	router := chi.NewRouter()
-	router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, protectedChannels, "*"))
+	rs := storetest.NewRaftStore(t)
+	router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, protectedChannels, rs))
 
 	t.Run("Rejects Invalid Public Key", func(t *testing.T) {
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/events/test-channel?pubkey=!!!", nil)
@@ -551,7 +555,7 @@ func TestHandleEventsGet(t *testing.T) {
 			"test-channel": {allowed},
 		})
 		router = chi.NewRouter()
-		router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, protectedChannels, "*"))
+		router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, protectedChannels, rs))
 
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/events/test-channel?pubkey="+url.QueryEscape(allowed), nil)
 		reqCtx, cancel := context.WithCancel(req.Context())
@@ -623,8 +627,18 @@ func TestHandleEventsGetCORSOrigin(t *testing.T) {
 			eventBroker := NewEventBroker()
 			protectedChannels, err := LoadProtectedChannels("")
 			assert.NilError(t, err)
+			rs := storetest.NewRaftStore(t)
+
+			assert.NilError(t, rs.UpdateGlobalConfig(&store.GlobalConfig{
+				Server: store.ServerConfig{
+					MaxBodySize: 26214400,
+					CORSOrigin:  tc.corsOrigin,
+				},
+				Defaults: store.DefaultProjectConfig{},
+			}))
+
 			router := chi.NewRouter()
-			router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, protectedChannels, tc.corsOrigin))
+			router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, protectedChannels, rs))
 
 			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/events/plainchannel1", nil)
 			reqCtx, cancel := context.WithCancel(req.Context())
@@ -818,9 +832,12 @@ func TestIPRestrictions(t *testing.T) {
 	})
 
 	t.Run("IP Restrict Middleware", func(t *testing.T) {
-		// Create allowed IP ranges that include the test IP
-		ranges, _ := parseIPRanges([]string{"127.0.0.0/8"})
-		middleware := ipRestrictMiddleware(ranges, false)
+		rs := storetest.NewRaftStore(t)
+		assert.NilError(t, rs.CreateProject(&store.Project{
+			ID:         "test",
+			AllowedIPs: []string{"127.0.0.1"},
+		}))
+		middleware := ipRestrictMiddleware(rs)
 
 		// Create a test handler
 		nextCalled := false
@@ -829,8 +846,16 @@ func TestIPRestrictions(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		})
 
+		// Helper to add route context
+		addChannelCtx := func(req *http.Request) *http.Request {
+			rctx := chi.NewRouteContext()
+			rctx.URLParams.Add("channel", "test")
+			return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+		}
+
 		// Test allowed IP with POST request (IP restriction is only applied to POST requests)
-		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil) // Changed from GET to POST
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil)
+		req = addChannelCtx(req)
 		req.RemoteAddr = "127.0.0.1:12345"
 		w := httptest.NewRecorder()
 
@@ -840,7 +865,8 @@ func TestIPRestrictions(t *testing.T) {
 
 		// Test disallowed IP with POST request
 		nextCalled = false
-		req = httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil) // Changed from GET to POST
+		req = httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil)
+		req = addChannelCtx(req)
 		req.RemoteAddr = "192.168.0.1:12345"
 		w = httptest.NewRecorder()
 
@@ -851,6 +877,7 @@ func TestIPRestrictions(t *testing.T) {
 		// Test that GET request bypasses IP restriction
 		nextCalled = false
 		req = httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+		req = addChannelCtx(req)
 		req.RemoteAddr = "192.168.0.1:12345" // IP would be restricted for POST
 		w = httptest.NewRecorder()
 
@@ -904,20 +931,30 @@ func mustGeneratePublicKey(t *testing.T) string {
 func mustProtectedChannels(t *testing.T, channels map[string][]string) *ProtectedChannels {
 	t.Helper()
 
-	cfg := protectedChannelsFile{
-		Channels: make(map[string]protectedChannelConfig, len(channels)),
+	rs := storetest.NewRaftStore(t)
+
+	// Set up global config with CORS origin
+	globalCfg := &store.GlobalConfig{
+		Server: store.ServerConfig{
+			MaxBodySize: 26214400,
+			CORSOrigin:  "*",
+		},
+		Defaults: store.DefaultProjectConfig{},
 	}
+	if err := rs.UpdateGlobalConfig(globalCfg); err != nil {
+		t.Fatal(err)
+	}
+
 	for channel, allowedKeys := range channels {
-		cfg.Channels[channel] = protectedChannelConfig{AllowedPublicKeys: allowedKeys}
+		p := &store.Project{
+			ID:                channel,
+			EncryptionEnabled: true,
+			EncryptionPubKeys: allowedKeys,
+		}
+		if err := rs.CreateProject(p); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	data, err := json.Marshal(cfg)
-	assert.NilError(t, err)
-
-	path := t.TempDir() + "/channels.json"
-	assert.NilError(t, os.WriteFile(path, data, 0o600))
-
-	protectedChannels, err := LoadProtectedChannels(path)
-	assert.NilError(t, err)
-	return protectedChannels
+	return store.NewProtectedChannels(rs)
 }

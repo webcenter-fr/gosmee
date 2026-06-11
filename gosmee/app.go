@@ -96,6 +96,16 @@ non-publicly accessible endpoint, forward those requests to your local service.`
 					return serve(c)
 				},
 				Flags: serverFlags,
+				Subcommands: []*cli.Command{
+					{
+						Name:  "migrate-config",
+						Usage: "Migrate deprecated environment variables to a bootstrap.yaml config",
+						Description: `Reads deprecated environment variables (GOSMEE_WEBHOOK_SIGNATURE, GOSMEE_ALLOWED_IPS, GOSMEE_REPLAY_TOKEN, etc.) and outputs a bootstrap.yaml configuration to stdout.`,
+						Action: func(_ *cli.Context) error {
+							return migrateConfig(nil)
+						},
+					},
+				},
 			},
 			{
 				Name:  "keygen",

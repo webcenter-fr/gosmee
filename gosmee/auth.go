@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chmouel/gosmee/gosmee/store"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -21,10 +22,6 @@ const (
 	sessionCookieName = "gosmee_session"
 	sessionMaxAge     = 86400
 )
-
-type contextKey string
-
-const contextKeyUsername contextKey = "username"
 
 var sessionSecret [32]byte
 
@@ -131,7 +128,7 @@ func RequireAuth(cfg *AuthConfig) func(http.Handler) http.Handler {
 				}
 				return
 			}
-			ctx := context.WithValue(r.Context(), contextKeyUsername, token.Username)
+			ctx := context.WithValue(r.Context(), store.UsernameContextKey, token.Username)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -220,6 +217,30 @@ func LogoutHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		clearSessionCookie(w)
 		http.Redirect(w, r, "/login", http.StatusFound)
+	}
+}
+
+func LoginHandlerDynamic(rs *store.RaftStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		cfg := store.BuildAuthConfig(rs)
+		LoginHandler(cfg)(w, r)
+	}
+}
+
+func RequireAuthDynamic(rs *store.RaftStore) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cfg := store.BuildAuthConfig(rs)
+			if cfg == nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+			secret := rs.SessionSecret()
+			if secret != "" && sessionSecret == [32]byte{} {
+				sessionSecret = deriveSessionSecret(secret)
+			}
+			RequireAuth(cfg)(next).ServeHTTP(w, r)
+		})
 	}
 }
 

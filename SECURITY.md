@@ -5,7 +5,11 @@
 gosmee is a **relay**, not a firewall. It forwards webhook payloads from a public ingress point to clients running in private networks — it does not inspect, filter, or sanitize payload content beyond the controls described in this document.
 
 ```text
-internet → [gosmee server] → SSE stream → [gosmee client] → local service
+internet → [gosmee server] → [/login] → [API /admin]
+                                    ↓
+                              [Raft cluster] → [BoltDB]
+                                    ↓
+                         SSE stream → [gosmee client] → local service
 ```
 
 **What gosmee can protect:**
@@ -13,11 +17,12 @@ internet → [gosmee server] → SSE stream → [gosmee client] → local servic
 - Webhook authenticity (signature validation, IP allowlisting)
 - Payload confidentiality on the relay stream (end-to-end encryption)
 - Server availability (payload size and channel name limits)
+- **API and admin access via RBAC/ACL (session authentication + permission model)**
+- **Raft-cluster-stored configuration (no live flag/env-var re-reading)**
 
 **What gosmee does not handle by itself:**
 
 - TLS for the server — terminate TLS at a reverse proxy (nginx, Caddy, etc.)
-- Authentication of clients connecting to the web UI
 - Sanitization of payload content delivered to local services
 
 ---
@@ -25,13 +30,17 @@ internet → [gosmee server] → SSE stream → [gosmee client] → local servic
 ## Threat Model
 
 | Threat | Relevant controls |
-|---|---|
+|---|---|---|
 | Forged or tampered webhooks from untrusted senders | Signature validation, IP allowlisting |
 | Eavesdropping on the SSE relay stream | End-to-end encryption |
-| Unauthorized replay injection | `--replay-token` |
-| Payload-based resource exhaustion (DoS) | `--max-body-size`, channel name length limit |
+| Unauthorized replay injection | Per-project or global replay token via Raft config |
+| Payload-based resource exhaustion (DoS) | Per-project or global max_body_size, channel name length limit |
 | Command injection via exec scripts | `--exec` hardening, signature validation, IP allowlisting |
 | Unauthorized access to protected channels | Encrypted channels with public-key authentication |
+| Unauthorized admin/API access | RBAC ACL + session authentication (HMAC-signed cookies) |
+| Session cookie hijacking | Secure/HttpOnly cookie + HMAC-SHA256 signed tokens with 24h expiry |
+| Raft log tampering | Raft consensus protocol + BoltDB integrity |
+| Unauthorized config mutations | RBAC permission checks (global:write, users:write, rbac:write, project:write) |
 
 ---
 
@@ -40,13 +49,14 @@ internet → [gosmee server] → SSE stream → [gosmee client] → local servic
 If you do nothing else, apply these controls before deploying gosmee in production, ordered by impact:
 
 - [ ] Run gosmee server behind TLS (nginx, Caddy, or similar)
-- [ ] Enable `--webhook-signature` with your provider's shared secret
-- [ ] Enable `--allowed-ips` if source IPs are known and stable
-- [ ] Set `--max-body-size` to a sensible limit for your workloads
+- [ ] Configure projects via Admin UI or `bootstrap.yaml` with webhook signatures and allowed IPs
+- [ ] Set `max_body_size` globally or per-project via `bootstrap.yaml` or Admin UI
+- [ ] Create an admin user in `bootstrap.yaml` on first boot
+- [ ] Set `session_secret` in `bootstrap.yaml` global config
 - [ ] Run as a non-root user with minimal filesystem permissions
-- [ ] Enable encrypted channels for sensitive payloads
-- [ ] Set `--replay-token` if the replay endpoint is exposed to untrusted networks
-- [ ] Set `--cors-origin` to your dashboard URL if you do not want arbitrary websites connecting to the SSE stream
+- [ ] Enable encrypted channels for sensitive payloads per-project
+- [ ] Set replay tokens per-project or globally via `bootstrap.yaml` or Admin UI
+- [ ] Configure CORS origin globally via `bootstrap.yaml` or Admin UI
 - [ ] If using `--exec`, validate and sanitize all payload fields in scripts before passing them to shell commands
 
 ---
@@ -57,7 +67,7 @@ IP allowlisting and signature validation are complementary controls. Use both wh
 
 ### Restricting Webhook Sources by IP
 
-If you know which IP ranges your webhooks will come from, restrict them with `--allowed-ips`. Requests from other IPs receive a 403 and are logged. The restriction applies only to POST requests — the web UI remains open.
+If you know which IP ranges your webhooks will come from, restrict them with `allowed_ips` configured per-project or globally via `bootstrap.yaml` or Admin UI. Requests from other IPs receive a 403 and are logged. The restriction applies only to POST requests — the web UI remains open.
 
 The examples below use `--trust-proxy` because they assume gosmee sits behind a reverse proxy. **Only enable `--trust-proxy` when gosmee is reachable exclusively through a trusted proxy that overwrites the forwarded headers** (see the warning under [Trusting Proxy Headers Safely](#trusting-proxy-headers-safely) below). If gosmee is directly reachable, drop `--trust-proxy` from these commands so the allowlist is enforced against the real connection address.
 
@@ -88,7 +98,7 @@ Official IP range docs: [GitHub](https://docs.github.com/en/authentication/keepi
 
 ### Trusting Proxy Headers Safely
 
-When `--trust-proxy` (or `GOSMEE_TRUST_PROXY`) is set, gosmee derives the client IP from the `X-Forwarded-For` (first value) and `X-Real-IP` request headers instead of the network connection's source address. These headers are trivially set by any HTTP client.
+When `trust_proxy: true` is set in global config (via `bootstrap.yaml` or Admin UI), gosmee derives the client IP from the `X-Forwarded-For` (first value) and `X-Real-IP` request headers instead of the network connection's source address. These headers are trivially set by any HTTP client.
 
 > **Warning:** `--trust-proxy` makes `--allowed-ips` only as trustworthy as whatever sets those headers. If gosmee is reachable directly (not solely through your proxy), an attacker can send `X-Forwarded-For: <an-allowed-ip>` and bypass the allowlist entirely. The same spoofing also forges the client IP shown in logs.
 
@@ -101,11 +111,7 @@ If you cannot guarantee both conditions, leave `--trust-proxy` off. Without it, 
 
 ### Validating Webhook Signatures
 
-Signature validation ensures that incoming webhooks are genuinely from your provider and haven't been tampered with. Enable it by passing one or more secrets:
-
-```shell
-gosmee server --webhook-signature=SECRET1 --webhook-signature=SECRET2
-```
+Signature validation ensures that incoming webhooks are genuinely from your provider and haven't been tampered with. Enable it by configuring `webhook_signatures` per-project or globally via `bootstrap.yaml` or Admin UI.
 
 gosmee automatically detects the provider from the request headers and validates accordingly:
 
@@ -128,11 +134,7 @@ The `/replay/{channel}` endpoint re-sends a captured event to all SSE subscriber
 
 Without authentication, anyone who can reach the server can POST to `/replay/{channel}` and inject payloads into any channel they can name.
 
-Set `--replay-token` (or `GOSMEE_REPLAY_TOKEN`) to require bearer-token authentication:
-
-```shell
-gosmee server --replay-token=MY_SECRET_TOKEN
-```
+Set `replay_token` per-project or globally via `bootstrap.yaml` (or Admin UI) to require bearer-token authentication.
 
 When set, replay requests must include:
 
@@ -144,7 +146,7 @@ Missing or incorrect tokens are rejected with HTTP 401.
 
 The web UI Replay button will prompt you to enter the token when you first attempt to replay an event. The token is stored in your browser's sessionStorage for convenience during the session.
 
-If `--replay-token` is not set, the replay endpoint remains open for backward compatibility.
+If no replay token is configured for the project or globally, the replay endpoint remains open for backward compatibility.
 
 ---
 
@@ -190,25 +192,7 @@ Keep the key file private. Anyone with the private key can decrypt messages addr
 
 ### Configuring the Server
 
-Pass a channels config file to `gosmee server`:
-
-```shell
-gosmee server --encrypted-channels-file /etc/gosmee/channels.json
-```
-
-The config lists which channels are protected and which client public keys are authorized for each:
-
-```json
-{
-  "channels": {
-    "my-channel": {
-      "allowed_public_keys": [
-        "<base64-url public key from gosmee keygen>"
-      ]
-    }
-  }
-}
-```
+Configure protected channels per-project via `bootstrap.yaml` or Admin UI by setting `encryption_enabled: true` and `encryption_public_keys` on the project.
 
 When a subscriber connects to a protected channel, the server checks their public key against the list. Unauthorized clients get a generic not-found response — no information about the channel is leaked. Channels not listed in the config remain normal plaintext channels.
 
@@ -231,18 +215,16 @@ The SSE endpoint (`/events/{channel}`) sets `Access-Control-Allow-Origin`. By de
 
 That default means any website that knows a channel ID can open an `EventSource` connection and receive all payloads for that channel.
 
-Use `--cors-origin` (or `GOSMEE_CORS_ORIGIN`) to control this header:
+Configure `cors_origin` in global config via `bootstrap.yaml` or Admin UI to control this header:
 
-```shell
-# Default (backward compatible): allow all origins
-gosmee server --cors-origin="*"
-
-# Restrict browser access to one origin
-gosmee server --cors-origin="https://dashboard.example.com"
-
-# Omit the header entirely (same-origin browser access only)
-gosmee server --cors-origin=""
+```yaml
+# bootstrap.yaml
+global:
+  server:
+    cors_origin: "https://dashboard.example.com"
 ```
+
+To omit the header entirely (same-origin browser access only), set `cors_origin: ""`.
 
 The default `*` preserves backward compatibility for existing deployments.
 
@@ -254,10 +236,13 @@ These controls protect server availability against large or malformed payloads.
 
 ### Payload Size Limits
 
-gosmee enforces a 25 MB limit on incoming webhook bodies by default, matching GitHub's maximum. Raise or lower it with `--max-body-size` (in bytes):
+gosmee enforces a 25 MB limit on incoming webhook bodies by default, matching GitHub's maximum. Raise or lower it by setting `max_body_size` per-project or globally via `bootstrap.yaml` or Admin UI (in bytes):
 
-```shell
-gosmee server --max-body-size 10485760  # 10 MB
+```yaml
+# bootstrap.yaml
+global:
+  server:
+    max_body_size: 10485760  # 10 MB
 ```
 
 On the client side, the SSE receive buffer defaults to 1 MB. If you're forwarding large payloads, increase it to match:
@@ -293,13 +278,11 @@ The `--exec` flag runs a shell command for each incoming webhook, with the paylo
 
 ### Rotating Webhook Secrets
 
-A restart is always required when rotating webhook secrets, regardless of whether you use `--webhook-signature` flags or the `GOSMEE_WEBHOOK_SIGNATURE` environment variable. The secret is read once at startup by the CLI flag parser and captured in a closure at route registration time — it is never re-read mid-run. In Kubernetes, `kubectl set env` on a Deployment triggers a pod restart, which picks up the new value; it is the restart doing the work, not live env-var re-reading.
-
-The correct rotation procedure: add the new secret alongside the old one (gosmee accepts multiple values and tries each in turn, so in-flight webhooks signed with the old secret are not rejected), update the secret at your provider, then remove the old secret and restart once more.
+Webhook secrets are stored in the Raft store (per-project or globally). Rotate them via the Admin UI or the Admin API at `/api/projects/{id}` — no restart needed. To rotate a secret, update the project's `webhook_signatures` with the new secret alongside the old one, then remove the old secret once all clients have migrated.
 
 ### Rotating Encryption Keys
 
-Generate a new keypair with `gosmee keygen`, add the new public key to the server's channels config file, and redistribute the new key file to clients out-of-band. Once all clients have switched to the new keypair, remove the old public key from the config. There is no built-in key rotation — this process is manual.
+Generate a new keypair with `gosmee keygen`, add the new public key to the project's `encryption_public_keys` in the Admin UI or API, and redistribute the new key file to clients out-of-band. Once all clients have switched to the new keypair, remove the old public key. There is no built-in key rotation — this process is manual.
 
 ### What to Monitor in Server Logs
 
@@ -311,8 +294,85 @@ Generate a new keypair with `gosmee keygen`, add the new public key to the serve
 
 When changing `--max-body-size` or `--sse-buffer-size`, update the memory `requests` and `limits` in your deployment manifests proportionally. Pods that exceed their memory limit are OOMKilled without warning.
 
+## Authentication and RBAC (ACL)
+
+### Internal User Authentication
+
+Users authenticate with username and password on the `/login` page. Passwords are stored as bcrypt hashes in the Raft store. Session tokens are HMAC-SHA256 signed cookies with 24-hour expiry, marked `HttpOnly`, `Secure`, and `SameSite=Lax`.
+
+### OIDC Authentication
+
+OIDC providers can be configured via the Admin API. After successful OIDC login, users are matched to internal user records by OIDC subject claims.
+
+### RBAC Model
+
+There are three default roles:
+
+| Role | Permissions |
+|---|---|
+| `admin` | `*` (wildcard — all permissions) |
+| `project_admin` | `project:write`, `project:read` |
+| `project_viewer` | `project:read` |
+
+Custom roles can be created via the Admin API. Permission names follow the pattern: `global:read`, `global:write`, `users:read`, `users:write`, `rbac:read`, `rbac:write`, `project:read`, `project:write`, `project:view`.
+
+Users can be scoped to specific projects. A user with the `*` (admin) role and project scope `["*"]` has universal access.
+
+### Session Management
+
+- HMAC-SHA256 signed cookies prevent forgery
+- 24-hour session expiry
+- `HttpOnly` / `Secure` / `SameSite=Lax` cookie attributes
+- Session secret is stored in the Raft global config; configure via `bootstrap.yaml` or generate automatically on first leader boot
+
+## Bootstrap Configuration Security
+
+The `bootstrap.yaml` file is read once on first boot (when the Raft FSM is empty):
+
+```yaml
+global:
+  server:
+    session_secret: "your-32-byte-hex-secret"
+    cors_origin: "https://dashboard.example.com"
+    max_body_size: 26214400
+    trust_proxy: true
+  defaults:
+    webhook_signatures: ["global-webhook-secret"]
+    allowed_ips: ["192.30.252.0/22"]
+    replay_token: "global-replay-token"
+users:
+  - username: admin
+    password: "your-strong-password"
+    roles: ["admin"]
+    projects: ["*"]
+projects:
+  - id: my-project
+    name: My Project
+    webhook_signatures: ["project-specific-secret"]
+    allowed_ips: ["10.0.0.0/8"]
+```
+
+- Bootstrap file is read once, never again after initial boot
+- File should have permissions `0600` when it contains passwords/secrets
+- Session secret and OIDC client secrets should be pre-configured in bootstrap
+- Delete or archive the bootstrap file after initial cluster setup
+
+## Raft Cluster Security
+
+Raft inter-node communication uses TCP (not TLS in the current implementation).
+- Run Raft transport on private network interfaces only
+- Firewall the Raft port (`--raft-bind-addr`) to cluster nodes only
+- The Raft data directory (`--raft-dir`) contains all configuration including secrets — protect with filesystem permissions (`0700`)
+- In multi-node clusters, ensure Raft peers are specified via `--raft-peers` on all nodes
+
+## Setup Mode
+
+On first boot with no users, gosmee enters a **5-minute setup window** during which the Admin API is accessible without authentication. This allows the initial admin user to be created (either via `bootstrap.yaml` or the first API call). After the setup window expires, all API requests require a valid session.
+
+To re-enter setup mode, stop the server, delete the Raft data directory, and restart.
+
 ---
 
 ## Reporting Vulnerabilities
 
-Please report security issues by opening a [GitHub issue](https://github.com/chmouel/gosmee/issues). For sensitive disclosures, use GitHub's private vulnerability reporting feature on the Security tab.
+Please report security issues by opening a [GitHub issue](https://github.com/chmouel/gosmee/issues). For sensitive disclosures, use GitHub's private vulnerability reporting feature on the Security tab. RBAC permission bypass bugs (such as context key type mismatches) are considered critical severity.

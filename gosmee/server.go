@@ -2,6 +2,7 @@ package gosmee
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	_ "embed"
@@ -14,12 +15,12 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/chmouel/gosmee/gosmee/store"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/r3labs/sse/v2"
@@ -27,13 +28,12 @@ import (
 	"golang.org/x/crypto/acme/autocert"
 )
 
-// Version header constant.
 const (
 	timeFormat        = "2006-01-02T15.04.01.000"
 	contentType       = "application/json"
 	versionHeaderName = "X-Gosmee-Version"
 	minChannelLength  = 12
-	maxChannelLength  = 64 // Set maximum channel length to prevent DoS attacks
+	maxChannelLength  = 64
 	channelIDPattern  = "[a-zA-Z0-9_-]{12,64}"
 	channelPath       = "/{channel:" + channelIDPattern + "}"
 	eventsPath        = "/events/{channel:" + channelIDPattern + "}"
@@ -43,7 +43,6 @@ const (
 var (
 	defaultServerPort    = 3333
 	defaultServerAddress = "localhost"
-	validChannelID       = regexp.MustCompile("^" + channelIDPattern + "$")
 )
 
 //go:embed templates/index.tmpl
@@ -52,34 +51,33 @@ var indexTmpl []byte
 //go:embed templates/favicon.svg
 var faviconSVG []byte
 
-// Subscriber represents a client connection listening for events.
+//go:embed templates/admin.tmpl
+var adminTmpl []byte
+
 type Subscriber struct {
 	Channel   string
 	Events    chan []byte
 	PublicKey *[32]byte
 }
 
-// EventBroker manages event subscriptions and publications.
 type EventBroker struct {
 	sync.RWMutex
 	subscribers map[string][]*Subscriber
 }
 
-// NewEventBroker creates a new event broker.
 func NewEventBroker() *EventBroker {
 	return &EventBroker{
 		subscribers: make(map[string][]*Subscriber),
 	}
 }
 
-// Subscribe adds a subscriber for a specific channel.
 func (eb *EventBroker) Subscribe(channel string, pubKey *[32]byte) *Subscriber {
 	eb.Lock()
 	defer eb.Unlock()
 
 	subscriber := &Subscriber{
 		Channel:   channel,
-		Events:    make(chan []byte, 100), // Buffer size to prevent blocking
+		Events:    make(chan []byte, 100),
 		PublicKey: pubKey,
 	}
 
@@ -87,7 +85,6 @@ func (eb *EventBroker) Subscribe(channel string, pubKey *[32]byte) *Subscriber {
 	return subscriber
 }
 
-// Unsubscribe removes a subscriber from a channel.
 func (eb *EventBroker) Unsubscribe(channel string, subscriber *Subscriber) {
 	eb.Lock()
 	defer eb.Unlock()
@@ -95,7 +92,6 @@ func (eb *EventBroker) Unsubscribe(channel string, subscriber *Subscriber) {
 	subscribers := eb.subscribers[channel]
 	for i, s := range subscribers {
 		if s == subscriber {
-			// Remove subscriber from slice
 			eb.subscribers[channel] = slices.Delete(subscribers, i, i+1)
 			close(subscriber.Events)
 			break
@@ -107,29 +103,26 @@ func (eb *EventBroker) Unsubscribe(channel string, subscriber *Subscriber) {
 	}
 }
 
-// Publish sends an event to all subscribers of a channel.
 func (eb *EventBroker) Publish(channel string, data []byte) {
 	eb.RLock()
 	subscribers := append([]*Subscriber(nil), eb.subscribers[channel]...)
 	eb.RUnlock()
 
-	// Send to each subscriber
 	for _, s := range subscribers {
 		payload := data
 		if s.PublicKey != nil {
 			encrypted, err := Encrypt(data, s.PublicKey)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "WARNING: encryption failed for subscriber on channel %s: %v\n", s.Channel, err) //nolint:gosec // stderr, not web output
+				fmt.Fprintf(os.Stderr, "WARNING: encryption failed for subscriber on channel %s: %v\n", s.Channel, err)
 				continue
 			}
 			payload = encrypted
 		}
 
-		// Non-blocking send - if buffer is full, we'll skip this subscriber
 		select {
 		case s.Events <- payload:
 		default:
-			fmt.Fprintf(os.Stdout, "WARNING: event dropped for subscriber on channel %s: buffer full\n", s.Channel) //nolint:gosec // stdout, not web output
+			fmt.Fprintf(os.Stdout, "WARNING: event dropped for subscriber on channel %s: buffer full\n", s.Channel)
 		}
 	}
 }
@@ -138,17 +131,13 @@ func rejectProtectedChannelRequest(w http.ResponseWriter) {
 	http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 }
 
-func nextPlaintextChannel(protectedChannels *ProtectedChannels) string {
+func nextPlaintextChannel(pc *store.ProtectedChannels) string {
 	for {
 		channel := randomString(minChannelLength)
-		if !protectedChannels.Has(channel) {
+		if !pc.Has(channel) {
 			return channel
 		}
 	}
-}
-
-func isValidChannelID(channel string) bool {
-	return validChannelID.MatchString(channel)
 }
 
 func effectivePublicURL(publicURL, portAddr string, sslEnabled bool) string {
@@ -164,7 +153,7 @@ func effectivePublicURL(publicURL, portAddr string, sslEnabled bool) string {
 	return fmt.Sprintf("%s%s", scheme, portAddr)
 }
 
-func showNewURL(publicURL string, protectedChannels *ProtectedChannels) http.HandlerFunc {
+func showNewURL(publicURL string, protectedChannels *store.ProtectedChannels) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		url := fmt.Sprintf("%s/%s", publicURL, nextPlaintextChannel(protectedChannels))
 		w.Header().Set("Content-Type", "text/plain")
@@ -173,7 +162,7 @@ func showNewURL(publicURL string, protectedChannels *ProtectedChannels) http.Han
 	}
 }
 
-func serveIndex(publicURL, footer string, protectedChannels *ProtectedChannels) http.HandlerFunc {
+func serveIndex(publicURL, footer string, protectedChannels *store.ProtectedChannels) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		channel := chi.URLParam(r, "channel")
 		if channel == "" {
@@ -201,7 +190,7 @@ func serveIndex(publicURL, footer string, protectedChannels *ProtectedChannels) 
 			"EventsURL": eventsURL,
 			"Channel":   channel,
 			"Version":   string(Version),
-			"Footer":    template.HTML(footer), //nolint:gosec // operator-trusted input; intentionally rendered as raw HTML
+			"Footer":    template.HTML(footer),
 		}
 		if err := t.ExecuteTemplate(w, "index", varmap); err != nil {
 			errorIt(w, r, http.StatusInternalServerError, err)
@@ -214,7 +203,6 @@ func errorIt(w http.ResponseWriter, _ *http.Request, status int, err error) {
 	_, _ = w.Write([]byte(err.Error()))
 }
 
-// validateGitHubWebhookSignature validates the GitHub webhook signature.
 func validateGitHubWebhookSignature(secret string, payload []byte, signatureHeader string) bool {
 	if !strings.HasPrefix(signatureHeader, "sha256=") {
 		return false
@@ -228,7 +216,6 @@ func validateGitHubWebhookSignature(secret string, payload []byte, signatureHead
 	return hmac.Equal([]byte(signature), []byte(expectedMAC))
 }
 
-// validateBitbucketHMAC validates Bitbucket Cloud/Server webhook HMAC signature.
 func validateBitbucketHMAC(secret string, payload []byte, signatureHeader string) bool {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(payload)
@@ -237,7 +224,6 @@ func validateBitbucketHMAC(secret string, payload []byte, signatureHeader string
 	return hmac.Equal([]byte(signatureHeader), []byte(expectedMAC))
 }
 
-// validateGiteaSignature validates Gitea/Forge webhook signature.
 func validateGiteaSignature(secret string, payload []byte, signatureHeader string) bool {
 	if !strings.HasPrefix(signatureHeader, "sha256=") {
 		return false
@@ -251,13 +237,11 @@ func validateGiteaSignature(secret string, payload []byte, signatureHeader strin
 	return hmac.Equal([]byte(signature), []byte(expectedMAC))
 }
 
-// validateWebhookSignature validates webhook signatures for different providers by trying multiple secrets.
 func validateWebhookSignature(secrets []string, payload []byte, r *http.Request) bool {
 	if len(secrets) == 0 {
-		return true // No validation needed if no secrets configured
+		return true
 	}
 
-	// Check for GitLab token
 	if gitlabToken := r.Header.Get("X-Gitlab-Token"); gitlabToken != "" {
 		for _, secret := range secrets {
 			if subtle.ConstantTimeCompare([]byte(gitlabToken), []byte(secret)) == 1 {
@@ -267,9 +251,8 @@ func validateWebhookSignature(secrets []string, payload []byte, r *http.Request)
 		return false
 	}
 
-	// Check for GitHub signature
 	if githubSignature := r.Header.Get("X-Hub-Signature-256"); githubSignature != "" {
-		fmt.Fprintf(os.Stdout, "Received request %s %s\n", r.Method, r.URL.Path) //nolint:gosec // stdout, not web output
+		fmt.Fprintf(os.Stdout, "Received request %s %s\n", r.Method, r.URL.Path)
 		for _, secret := range secrets {
 			if validateGitHubWebhookSignature(secret, payload, githubSignature) {
 				return true
@@ -278,7 +261,6 @@ func validateWebhookSignature(secrets []string, payload []byte, r *http.Request)
 		return false
 	}
 
-	// Check for Bitbucket Cloud/Server signature
 	if bitbucketSignature := r.Header.Get("X-Hub-Signature"); bitbucketSignature != "" {
 		for _, secret := range secrets {
 			if validateBitbucketHMAC(secret, payload, bitbucketSignature) {
@@ -288,7 +270,6 @@ func validateWebhookSignature(secrets []string, payload []byte, r *http.Request)
 		return false
 	}
 
-	// Check for Gitea/Forge signature
 	if giteaSignature := r.Header.Get("X-Gitea-Signature"); giteaSignature != "" {
 		for _, secret := range secrets {
 			if validateGiteaSignature(secret, payload, giteaSignature) {
@@ -301,8 +282,7 @@ func validateWebhookSignature(secrets []string, payload []byte, r *http.Request)
 	return false
 }
 
-// handleWebhookPost handles POST requests to the webhook endpoint.
-func handleWebhookPost(c *cli.Context, events *sse.Server, eventBroker *EventBroker, webhookSecrets []string) http.HandlerFunc {
+func handleWebhookPost(events *sse.Server, eventBroker *EventBroker, rs *store.RaftStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		now := time.Now().UTC()
 		if !strings.Contains(r.Header.Get("Content-Type"), contentType) {
@@ -312,8 +292,8 @@ func handleWebhookPost(c *cli.Context, events *sse.Server, eventBroker *EventBro
 		channel := chi.URLParam(r, "channel")
 		defer r.Body.Close()
 
-		// Limit request body size to prevent memory exhaustion attacks
-		r.Body = http.MaxBytesReader(w, r.Body, int64(c.Int("max-body-size")))
+		maxBodySize, _ := rs.ResolveProjectMaxBodySize(channel)
+		r.Body = http.MaxBytesReader(w, r.Body, int64(maxBodySize))
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			if strings.Contains(err.Error(), "http: request body too large") {
@@ -324,7 +304,7 @@ func handleWebhookPost(c *cli.Context, events *sse.Server, eventBroker *EventBro
 			return
 		}
 
-		// Validate webhook signature if secrets are configured
+		webhookSecrets, _ := rs.ResolveProjectSignatures(channel)
 		if len(webhookSecrets) > 0 {
 			if !validateWebhookSignature(webhookSecrets, body, r) {
 				http.Error(w, "invalid signature", http.StatusUnauthorized)
@@ -351,14 +331,11 @@ func handleWebhookPost(c *cli.Context, events *sse.Server, eventBroker *EventBro
 			return
 		}
 
-		// Publish to both systems (r3labs/sse for backward compatibility)
 		events.CreateStream(channel)
 		events.Publish(channel, &sse.Event{Data: reencoded})
 
-		// Publish to our custom event broker for the web UI
 		eventBroker.Publish(channel, reencoded)
 
-		// Add server version to response headers
 		w.Header().Set(versionHeaderName, strings.TrimSpace(string(Version)))
 
 		w.WriteHeader(http.StatusAccepted)
@@ -369,7 +346,7 @@ func handleWebhookPost(c *cli.Context, events *sse.Server, eventBroker *EventBro
 			"version": strings.TrimSpace(string(Version)),
 		}
 		_ = json.NewEncoder(w).Encode(resp)
-		fmt.Fprintf(os.Stdout, "%s Published %s%s on channel %s\n", //nolint:gosec // stdout, not web output
+		fmt.Fprintf(os.Stdout, "%s Published %s%s on channel %s\n",
 			now.Format(timeFormat),
 			middleware.GetReqID(r.Context()),
 			headersBuilder.String(),
@@ -377,45 +354,32 @@ func handleWebhookPost(c *cli.Context, events *sse.Server, eventBroker *EventBro
 	}
 }
 
-// handleReplayPost handles POST requests to the replay endpoint.
-func handleReplayPost(c *cli.Context, events *sse.Server, eventBroker *EventBroker) http.HandlerFunc {
-	replayToken := c.String("replay-token")
-	// Hash the expected token once so the comparison operates on fixed-length
-	// digests, avoiding leaking the token length via ConstantTimeCompare's
-	// early return on length mismatch.
-	expectedTokenHash := sha256.Sum256([]byte(replayToken))
-
+func handleReplayPost(events *sse.Server, eventBroker *EventBroker, rs *store.RaftStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if replayToken != "" {
-			authorizationHeader := r.Header.Get("Authorization")
-			if !strings.HasPrefix(authorizationHeader, "Bearer ") {
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
-				return
-			}
-
-			providedToken := strings.TrimPrefix(authorizationHeader, "Bearer ")
-			providedTokenHash := sha256.Sum256([]byte(providedToken))
-			if subtle.ConstantTimeCompare(providedTokenHash[:], expectedTokenHash[:]) != 1 {
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
-				return
-			}
-		}
-
 		channel := chi.URLParam(r, "channel")
 		if channel == "" {
 			http.Error(w, "Channel name missing in URL", http.StatusBadRequest)
 			return
 		}
 
-		// Validate channel length
 		if len(channel) > maxChannelLength {
 			http.Error(w, "Channel name exceeds maximum length", http.StatusBadRequest)
 			return
 		}
 
+		authorizationHeader := r.Header.Get("Authorization")
+		token := ""
+		if strings.HasPrefix(authorizationHeader, "Bearer ") {
+			token = strings.TrimPrefix(authorizationHeader, "Bearer ")
+		}
+		if !rs.ValidateReplayToken(channel, token) {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+
 		now := time.Now().UTC()
-		// Limit request body size to prevent memory exhaustion attacks
-		r.Body = http.MaxBytesReader(w, r.Body, int64(c.Int("max-body-size")))
+		maxBodySize, _ := rs.ResolveProjectMaxBodySize(channel)
+		r.Body = http.MaxBytesReader(w, r.Body, int64(maxBodySize))
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			if strings.Contains(err.Error(), "http: request body too large") {
@@ -426,28 +390,23 @@ func handleReplayPost(c *cli.Context, events *sse.Server, eventBroker *EventBrok
 			return
 		}
 
-		// Create a payload with the same format as the original webhook handler
 		payload := make(map[string]any)
-		// Add basic headers from the replay request
 		for k, v := range r.Header {
 			if strings.EqualFold(k, "Authorization") {
 				continue
 			}
 			payload[strings.ToLower(k)] = v[0]
 		}
-		// Add timestamp and encode the body
 		payload["timestamp"] = fmt.Sprintf("%d", now.UnixMilli())
 		payload["bodyB"] = base64.StdEncoding.EncodeToString(body)
-		payload["content-type"] = contentType // Ensure content-type is set for replay
+		payload["content-type"] = contentType
 
-		// Re-encode the payload to match the expected format
 		reencoded, err := json.Marshal(payload)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		// Publish to both systems (for UI and legacy clients)
 		events.CreateStream(channel)
 		events.Publish(channel, &sse.Event{Data: reencoded})
 		eventBroker.Publish(channel, reencoded)
@@ -457,13 +416,11 @@ func handleReplayPost(c *cli.Context, events *sse.Server, eventBroker *EventBrok
 	}
 }
 
-// ipRanges represents a collection of IP networks for access control.
 type ipRanges struct {
 	networks []*net.IPNet
 	ips      []net.IP
 }
 
-// parseIPRanges parses a list of IP addresses or CIDR ranges.
 func parseIPRanges(ranges []string) (*ipRanges, error) {
 	result := &ipRanges{}
 	for _, r := range ranges {
@@ -484,16 +441,13 @@ func parseIPRanges(ranges []string) (*ipRanges, error) {
 	return result, nil
 }
 
-// contains checks if an IP is in any of the allowed ranges.
 func (r *ipRanges) contains(ip net.IP) bool {
-	// Check exact IP matches
 	if slices.ContainsFunc(r.ips, func(allowedIP net.IP) bool {
 		return ip.Equal(allowedIP)
 	}) {
 		return true
 	}
 
-	// Check CIDR ranges
 	for _, network := range r.networks {
 		if network.Contains(ip) {
 			return true
@@ -502,13 +456,10 @@ func (r *ipRanges) contains(ip net.IP) bool {
 	return false
 }
 
-// getRealIP gets the real client IP considering X-Forwarded-For and X-Real-IP headers if trusted.
 func getRealIP(r *http.Request, trustProxy bool) (net.IP, error) {
 	if trustProxy {
-		// Try X-Forwarded-For first
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			ips := strings.Split(xff, ",")
-			// Get the original client IP (first one)
 			clientIP := strings.TrimSpace(ips[0])
 			ip := net.ParseIP(clientIP)
 			if ip != nil {
@@ -516,7 +467,6 @@ func getRealIP(r *http.Request, trustProxy bool) (net.IP, error) {
 			}
 		}
 
-		// Try X-Real-IP
 		if xrip := r.Header.Get("X-Real-IP"); xrip != "" {
 			ip := net.ParseIP(strings.TrimSpace(xrip))
 			if ip != nil {
@@ -525,10 +475,8 @@ func getRealIP(r *http.Request, trustProxy bool) (net.IP, error) {
 		}
 	}
 
-	// Fall back to RemoteAddr
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		// Try RemoteAddr as-is in case it's just an IP
 		ip := net.ParseIP(r.RemoteAddr)
 		if ip != nil {
 			return ip, nil
@@ -543,29 +491,47 @@ func getRealIP(r *http.Request, trustProxy bool) (net.IP, error) {
 	return ip, nil
 }
 
-// ipRestrictMiddleware creates middleware that restricts access based on IP address for POST requests.
-func ipRestrictMiddleware(allowedRanges *ipRanges, trustProxy bool) func(http.Handler) http.Handler {
+func ipRestrictMiddleware(rs *store.RaftStore) func(http.Handler) http.Handler {
+	var (
+		mu     sync.Mutex
+		cache  = make(map[string]*ipRanges)
+	)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Only check IP for POST requests
 			if r.Method != http.MethodPost {
 				next.ServeHTTP(w, r)
 				return
 			}
 
-			// Skip IP validation if no ranges configured
-			if allowedRanges == nil || (len(allowedRanges.networks) == 0 && len(allowedRanges.ips) == 0) {
+			channel := chi.URLParam(r, "channel")
+			allowedIPs, _ := rs.ResolveProjectAllowedIPs(channel)
+			if len(allowedIPs) == 0 {
 				next.ServeHTTP(w, r)
 				return
 			}
 
+			trustProxy := rs.ResolveTrustProxy()
 			clientIP, err := getRealIP(r, trustProxy)
 			if err != nil {
 				http.Error(w, "Failed to determine client IP", http.StatusBadRequest)
 				return
 			}
 
-			if !allowedRanges.contains(clientIP) {
+			mu.Lock()
+			ranges, ok := cache[channel]
+			mu.Unlock()
+			if !ok {
+				ranges, err = parseIPRanges(allowedIPs)
+				if err != nil {
+					http.Error(w, "Invalid IP configuration", http.StatusInternalServerError)
+					return
+				}
+				mu.Lock()
+				cache[channel] = ranges
+				mu.Unlock()
+			}
+
+			if !ranges.contains(clientIP) {
 				http.Error(w, fmt.Sprintf("IP address %s not allowed", clientIP), http.StatusForbidden)
 				return
 			}
@@ -586,7 +552,7 @@ func retVersion(w http.ResponseWriter, _ *http.Request) {
 	}
 }
 
-func handleEventsGet(eventBroker *EventBroker, protectedChannels *ProtectedChannels, corsOrigin string) http.HandlerFunc {
+func handleEventsGet(eventBroker *EventBroker, protectedChannels *store.ProtectedChannels, rs *store.RaftStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		channel := chi.URLParam(r, "channel")
 		if channel == "" {
@@ -597,6 +563,9 @@ func handleEventsGet(eventBroker *EventBroker, protectedChannels *ProtectedChann
 			http.Error(w, "Channel name exceeds maximum length", http.StatusBadRequest)
 			return
 		}
+
+		corsOrigin := rs.ResolveCORSOrigin()
+
 		var pubKey *[32]byte
 		if protectedChannels.Has(channel) {
 			pubKeyValue := r.URL.Query().Get("pubkey")
@@ -616,7 +585,6 @@ func handleEventsGet(eventBroker *EventBroker, protectedChannels *ProtectedChann
 		subscriber := eventBroker.Subscribe(channel, pubKey)
 		defer eventBroker.Unsubscribe(channel, subscriber)
 
-		// Set headers for SSE
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Connection", "keep-alive")
@@ -625,46 +593,34 @@ func handleEventsGet(eventBroker *EventBroker, protectedChannels *ProtectedChann
 			w.Header().Set("Access-Control-Allow-Origin", corsOrigin)
 		}
 
-		// Get the flusher for immediate writes
 		flusher, ok := w.(http.Flusher)
 		if !ok {
 			http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
 			return
 		}
 
-		// Send initial connected message
 		fmt.Fprintf(w, "data: %s\n\n", `{"message":"connected"}`)
 		flusher.Flush()
 
-		// Send ready message
 		fmt.Fprintf(w, "data: %s\n\n", `{"message":"ready"}`)
 		flusher.Flush()
 
-		// Start a ticker for keepalive messages
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 
-		// Watch for client disconnection
 		clientGone := r.Context().Done()
 
-		// Event loop
 		for {
 			select {
 			case <-clientGone:
-				// Client disconnected
 				return
-
 			case data, ok := <-subscriber.Events:
-				// Check if channel is closed
 				if !ok {
 					return
 				}
-				// Send event data to client
 				fmt.Fprintf(w, "data: %s\n\n", data)
 				flusher.Flush()
-
 			case <-ticker.C:
-				// Send keepalive comment
 				fmt.Fprint(w, ": keepalive\n\n")
 				flusher.Flush()
 			}
@@ -673,49 +629,43 @@ func handleEventsGet(eventBroker *EventBroker, protectedChannels *ProtectedChann
 }
 
 func serve(c *cli.Context) error {
+	deprecatedEnvVars := map[string]string{
+		"GOSMEE_WEBHOOK_SIGNATURE":       "--webhook-signature",
+		"GOSMEE_REPLAY_TOKEN":            "--replay-token",
+		"GOSMEE_ALLOWED_IPS":             "--allowed-ips",
+		"GOSMEE_TRUST_PROXY":             "--trust-proxy",
+		"GOSMEE_FOOTER":                  "--footer",
+		"GOSMEE_ENCRYPTED_CHANNELS_FILE": "--encrypted-channels-file",
+		"GOSMEE_CORS_ORIGIN":             "--cors-origin",
+		"GOSMEE_MAX_BODY_SIZE":           "--max-body-size",
+		"GOSMEE_AUTH_CONFIG_FILE":        "--auth-config-file",
+		"GOSMEE_AUTH_SESSION_SECRET":     "--auth-session-secret",
+	}
+	for envVar, flag := range deprecatedEnvVars {
+		if os.Getenv(envVar) != "" {
+			fmt.Fprintf(os.Stderr, "FATAL: Environment variable %s is no longer supported (was %s flag).\n", envVar, flag)
+			fmt.Fprintf(os.Stderr, "Configuration is now managed via Raft-stored config (bootstrap.yaml or Admin UI).\n")
+			fmt.Fprintf(os.Stderr, "See README.md and SECURITY.md for migration instructions.\n")
+			os.Exit(1)
+		}
+	}
+
 	publicURL := c.String("public-url")
-	corsOrigin := c.String("cors-origin")
-	footer := c.String("footer")
-	footerFile := c.String("footer-file")
-	if footer != "" && footerFile != "" {
-		return fmt.Errorf("cannot use both --footer and --footer-file")
-	}
-	if footerFile != "" {
-		b, err := os.ReadFile(footerFile)
-		if err != nil {
-			return err
-		}
-		footer = string(b)
-	}
 
-	protectedChannels, err := LoadProtectedChannels(c.String("encrypted-channels-file"))
+	rs, err := store.NewRaftStore(store.RaftConfig{
+		Dir:           c.String("raft-dir"),
+		NodeID:        c.String("raft-node-id"),
+		BindAddr:      c.String("raft-bind-addr"),
+		Peers:         c.StringSlice("raft-peers"),
+		BootstrapPath: c.String("bootstrap-config-file"),
+	})
 	if err != nil {
-		return fmt.Errorf("load protected channels: %w", err)
+		return fmt.Errorf("init raft store: %w", err)
 	}
 
-	// Parse IP restrictions if configured
-	var allowedRanges *ipRanges
-	if ips := c.StringSlice("allowed-ips"); len(ips) > 0 {
-		allowedRanges, err = parseIPRanges(ips)
-		if err != nil {
-			return fmt.Errorf("failed to parse allowed IPs: %w", err)
-		}
-	}
+	protectedChannels := store.NewProtectedChannelsDynamic(rs)
+	footer := rs.ResolveFooter()
 
-	// Load auth configuration
-	authConfig, err := LoadAuthConfig(c.String("auth-config-file"))
-	if err != nil {
-		return fmt.Errorf("load auth config: %w", err)
-	}
-	if authConfig != nil {
-		secret := c.String("auth-session-secret")
-		if secret == "" {
-			return fmt.Errorf("--auth-session-secret is required when --auth-config-file is set")
-		}
-		sessionSecret = deriveSessionSecret(secret)
-	}
-
-	// Initialize the SSE server and event broker
 	events := sse.New()
 	events.AutoReplay = false
 	events.AutoStream = true
@@ -727,25 +677,46 @@ func serve(c *cli.Context) error {
 	portAddr := fmt.Sprintf("%s:%d", c.String("address"), c.Int("port"))
 	publicURL = effectivePublicURL(publicURL, portAddr, sslEnabled)
 
-	// Create two separate routers
-	mainRouter := chi.NewRouter()       // For unrestricted GET requests
-	restrictedRouter := chi.NewRouter() // For restricted POST requests
+	mainRouter := chi.NewRouter()
+	restrictedRouter := chi.NewRouter()
 
-	// Apply middleware to both routers (but NOT RealIP middleware which would interfere with our custom IP handling)
 	mainRouter.Use(middleware.RequestID)
-	// Do NOT use middleware.RealIP - it would override our trust-proxy setting
 	mainRouter.Use(middleware.Logger)
 	mainRouter.Use(middleware.Recoverer)
 
 	restrictedRouter.Use(middleware.RequestID)
-	// Do NOT use middleware.RealIP - it would override our trust-proxy setting
 	restrictedRouter.Use(middleware.Logger)
 	restrictedRouter.Use(middleware.Recoverer)
 
-	// Apply IP restriction middleware ONLY to restricted router
-	restrictedRouter.Use(ipRestrictMiddleware(allowedRanges, c.Bool("trust-proxy")))
+	restrictedRouter.Use(ipRestrictMiddleware(rs))
 
-	// Register all GET routes on the main router (unprotected)
+	// Always set up session secret if not already configured
+	secret := rs.SessionSecret()
+	if secret == "" {
+		if rs.IsLeader() {
+			b := make([]byte, 32)
+			if _, err := rand.Read(b); err != nil {
+				return fmt.Errorf("generate session secret: %w", err)
+			}
+			secret = hex.EncodeToString(b)
+			if err := rs.SetSessionSecret(secret); err != nil {
+				return fmt.Errorf("persist generated session secret: %w", err)
+			}
+			fmt.Fprintf(os.Stderr, "WARNING: Generated random session secret and stored in Raft\n")
+		} else {
+			// Check if there are any users — if so, session secret is required
+			users, _ := rs.ListUsers()
+			providers, _ := rs.OIDCProviders()
+			if len(users) > 0 || len(providers) > 0 {
+				return fmt.Errorf("no session secret configured and node is not the leader: set session_secret via bootstrap.yaml or on the leader node")
+			}
+		}
+	}
+	if secret != "" {
+		sessionSecret = deriveSessionSecret(secret)
+	}
+
+	// Unprotected routes
 	mainRouter.Get("/favicon.ico", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		_, _ = w.Write(faviconSVG)
@@ -754,51 +725,67 @@ func serve(c *cli.Context) error {
 	mainRouter.Get("/health", retVersion)
 	mainRouter.Get("/livez", retVersion)
 
-	// SSE endpoint for event streaming (unprotected)
-	mainRouter.Get(eventsPath, handleEventsGet(eventBroker, protectedChannels, corsOrigin))
+	mainRouter.Get(eventsPath, handleEventsGet(eventBroker, protectedChannels, rs))
 
-	// Register protected GET routes (with auth if enabled) and auth routes
-	if authConfig != nil {
-		// Auth routes (unprotected)
-		mainRouter.Get("/login", LoginHandler(authConfig))
-		mainRouter.Post("/login", LoginHandler(authConfig))
-		mainRouter.Post("/logout", LogoutHandler())
+	// Auth routes (always registered, check dynamically)
+	mainRouter.Get("/login", LoginHandlerDynamic(rs))
+	mainRouter.Post("/login", LoginHandlerDynamic(rs))
+	mainRouter.Post("/logout", LogoutHandler())
 
-		for _, provider := range authConfig.OIDC.Providers {
-			if !authConfig.OIDC.Enabled {
-				continue
-			}
-			oidcHandler, err := NewOIDCHandler(provider, sessionSecret, publicURL)
-			if err != nil {
-				return fmt.Errorf("init OIDC handler for %s: %w", provider.ID, err)
-			}
-			mainRouter.Get("/auth/oidc/"+provider.ID+"/login", oidcHandler.LoginHandler())
-			mainRouter.Get("/auth/oidc/"+provider.ID+"/callback", oidcHandler.CallbackHandler())
+	// OIDC routes (registered if providers exist at startup, refreshed at handler time)
+	providers, _ := rs.OIDCProviders()
+	for _, provider := range providers {
+		oidcHandler, err := NewOIDCHandler(provider, sessionSecret, publicURL)
+		if err != nil {
+			return fmt.Errorf("init OIDC handler for %s: %w", provider.ID, err)
 		}
-
-		// Protected GET routes behind auth middleware
-		mainRouter.Group(func(r chi.Router) {
-			r.Use(RequireAuth(authConfig))
-			r.Get("/", serveIndex(publicURL, footer, protectedChannels))
-			r.Get(channelPath, serveIndex(publicURL, footer, protectedChannels))
-			r.Get("/new", showNewURL(publicURL, protectedChannels))
-		})
-	} else {
-		// No auth: register GET routes unprotected
-		mainRouter.Get("/", serveIndex(publicURL, footer, protectedChannels))
-		mainRouter.Get(channelPath, serveIndex(publicURL, footer, protectedChannels))
-		mainRouter.Get("/new", showNewURL(publicURL, protectedChannels))
+		mainRouter.Get("/auth/oidc/"+provider.ID+"/login", oidcHandler.LoginHandler())
+		mainRouter.Get("/auth/oidc/"+provider.ID+"/callback", oidcHandler.CallbackHandler())
 	}
 
-	// Register POST routes on the restricted router
-	restrictedRouter.Post(channelPath, handleWebhookPost(c, events, eventBroker, c.StringSlice("webhook-signature")))
-	restrictedRouter.Post(replayPath, handleReplayPost(c, events, eventBroker))
+	// Admin page (uses RequireAuthDynamic to check session)
+	mainRouter.Group(func(r chi.Router) {
+		r.Use(RequireAuthDynamic(rs))
+		r.Get("/admin", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusOK)
+			t, err := template.New("admin").Parse(string(adminTmpl))
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			varmap := map[string]any{
+				"PublicURL": publicURL,
+				"Version":   strings.TrimSpace(string(Version)),
+			}
+			if err := t.Execute(w, varmap); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
+		})
+	})
 
-	// Create a final router which will route to the appropriate sub-router
+	// Protected GET routes (dynamic auth)
+	mainRouter.Group(func(r chi.Router) {
+		r.Use(RequireAuthDynamic(rs))
+		r.Get("/", serveIndex(publicURL, footer, protectedChannels))
+		r.Get(channelPath, serveIndex(publicURL, footer, protectedChannels))
+		r.Get("/new", showNewURL(publicURL, protectedChannels))
+	})
+
+	// POST routes on restricted router
+	restrictedRouter.Post(channelPath, handleWebhookPost(events, eventBroker, rs))
+	restrictedRouter.Post(replayPath, handleReplayPost(events, eventBroker, rs))
+
+	// API routes — dynamic auth handles setup mode and authentication
+	apiRouter := chi.NewRouter()
+	apiRouter.Use(RequireAuthDynamic(rs))
+	store.RegisterAPIHandlers(apiRouter, rs)
+	mainRouter.Mount("/api", apiRouter)
+
 	finalRouter := chi.NewRouter()
 
 	finalRouter.Mount("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
+		if r.Method == http.MethodPost && !strings.HasPrefix(r.URL.Path, "/api/") {
 			restrictedRouter.ServeHTTP(w, r)
 		} else {
 			mainRouter.ServeHTTP(w, r)
@@ -808,12 +795,9 @@ func serve(c *cli.Context) error {
 	fmt.Fprintf(os.Stdout, "Serving for webhooks on %s\n", publicURL)
 
 	if sslEnabled {
-		//nolint:gosec
 		return http.ListenAndServeTLS(portAddr, certFile, certKey, finalRouter)
 	} else if autoCert {
-		//nolint: gosec
 		return http.Serve(autocert.NewListener(publicURL), finalRouter)
 	}
-	//nolint:gosec
 	return http.ListenAndServe(portAddr, finalRouter)
 }

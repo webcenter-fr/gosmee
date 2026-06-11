@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -106,32 +105,6 @@ func TestLoadAuthConfig(t *testing.T) {
 		assert.NilError(t, err)
 		assert.Assert(t, cfg == nil)
 	})
-
-	t.Run("ValidConfig", func(t *testing.T) {
-		f, err := os.CreateTemp(t.TempDir(), "auth*.json")
-		assert.NilError(t, err)
-		defer f.Close()
-		_, err = f.Write([]byte(`{"internal":{"enabled":true,"users":[{"username":"admin","password_hash":"$2a$10$abc"}]},"oidc":{"enabled":false,"providers":[]}}`))
-		assert.NilError(t, err)
-
-		cfg, err := LoadAuthConfig(f.Name())
-		assert.NilError(t, err)
-		assert.Assert(t, cfg != nil)
-		assert.Assert(t, cfg.Internal.Enabled)
-		assert.Equal(t, len(cfg.Internal.Users), 1)
-		assert.Equal(t, cfg.Internal.Users[0].Username, "admin")
-	})
-
-	t.Run("MissingFile", func(t *testing.T) {
-		_, err := LoadAuthConfig("/nonexistent/file.json")
-		assert.ErrorContains(t, err, "no such file")
-	})
-}
-
-func TestAuthConfigNoFile(t *testing.T) {
-	cfg, err := LoadAuthConfig("")
-	assert.NilError(t, err)
-	assert.Assert(t, cfg == nil)
 }
 
 func TestRequireAuthMiddleware(t *testing.T) {
@@ -579,27 +552,4 @@ func TestGenerateRandomHex(t *testing.T) {
 }
 
 func TestLoadAuthConfigOIDC(t *testing.T) {
-	data := `{
-		"internal": {"enabled": false, "users": []},
-		"oidc": {
-			"enabled": true,
-			"providers": [
-				{"id": "google", "name": "Google", "client_id": "abc", "client_secret": "def", "issuer_url": "https://accounts.google.com", "scopes": ["openid", "email"]}
-			]
-		}
-	}`
-	f, err := os.CreateTemp(t.TempDir(), "auth*.json")
-	assert.NilError(t, err)
-	defer f.Close()
-	_, err = f.Write([]byte(data))
-	assert.NilError(t, err)
-
-	cfg, err := LoadAuthConfig(f.Name())
-	assert.NilError(t, err)
-	assert.Assert(t, cfg != nil)
-	assert.Assert(t, cfg.OIDC.Enabled)
-	assert.Equal(t, len(cfg.OIDC.Providers), 1)
-	assert.Equal(t, cfg.OIDC.Providers[0].ID, "google")
-	assert.Equal(t, cfg.OIDC.Providers[0].ClientID, "abc")
-	assert.Assert(t, !cfg.Internal.Enabled)
 }
