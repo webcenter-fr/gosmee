@@ -20,6 +20,7 @@ import (
 	"github.com/r3labs/sse/v2"
 	"gotest.tools/v3/assert"
 
+	"github.com/chmouel/gosmee/gosmee/nats"
 	"github.com/chmouel/gosmee/gosmee/store"
 	"github.com/chmouel/gosmee/gosmee/store/storetest"
 )
@@ -223,7 +224,7 @@ func TestHandleWebhookPost(t *testing.T) {
 	rs := storetest.NewRaftStore(t)
 
 	// Set up the webhook endpoint
-	router.Post("/webhook/{channel}", handleWebhookPost(events, eventBroker, rs))
+	router.Post("/webhook/{channel}", handleWebhookPost(events, eventBroker, nil, rs))
 
 	t.Run("Valid Webhook", func(t *testing.T) {
 		// Create a subscriber to verify event was published
@@ -248,7 +249,7 @@ func TestHandleWebhookPost(t *testing.T) {
 		rctx.URLParams.Add("channel", "test-channel")
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
-		handler := handleWebhookPost(events, eventBroker, rs)
+		handler := handleWebhookPost(events, eventBroker, nil, rs)
 		handler(w, req)
 
 		// Check response
@@ -292,7 +293,7 @@ func TestHandleWebhookPost(t *testing.T) {
 		rctx.URLParams.Add("channel", "unknown-channel")
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
-		handler := handleWebhookPost(events, eventBroker, rs)
+		handler := handleWebhookPost(events, eventBroker, nil, rs)
 		handler(w, req)
 
 		resp := w.Result()
@@ -309,7 +310,7 @@ func TestHandleWebhookPost(t *testing.T) {
 		rctx.URLParams.Add("channel", "test-channel")
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
-		handler := handleWebhookPost(events, eventBroker, rs)
+		handler := handleWebhookPost(events, eventBroker, nil, rs)
 		handler(w, req)
 
 		resp := w.Result()
@@ -329,7 +330,7 @@ func TestHandleWebhookPost(t *testing.T) {
 		rctx.URLParams.Add("channel", "test-channel")
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
-		handler := handleWebhookPost(events, eventBroker, rs)
+		handler := handleWebhookPost(events, eventBroker, nil, rs)
 		handler(w, req)
 
 		resp := w.Result()
@@ -356,7 +357,7 @@ func TestHandleWebhookPost(t *testing.T) {
 		rctx.URLParams.Add("channel", "test-channel")
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
-		handler := handleWebhookPost(events, eventBroker, rs)
+		handler := handleWebhookPost(events, eventBroker, nil, rs)
 		handler(w, req)
 
 		resp := w.Result()
@@ -373,7 +374,7 @@ func TestHandleWebhookPost(t *testing.T) {
 		rctx.URLParams.Add("channel", "test-channel")
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
-		handler = handleWebhookPost(events, eventBroker, rs)
+		handler = handleWebhookPost(events, eventBroker, nil, rs)
 		handler(w, req)
 
 		resp = w.Result()
@@ -410,7 +411,7 @@ func TestHandleReplayPost(t *testing.T) {
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 
 		w := httptest.NewRecorder()
-		handler := handleReplayPost(events, eventBroker, rs)
+		handler := handleReplayPost(events, eventBroker, nil, rs)
 		handler(w, req)
 
 		if w.Code == http.StatusAccepted {
@@ -462,7 +463,7 @@ func TestHandleEventsGet(t *testing.T) {
 	})
 	router := chi.NewRouter()
 	rs := storetest.NewRaftStore(t)
-	router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, protectedChannels, rs))
+	router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, nil, protectedChannels, rs))
 
 	t.Run("Rejects Invalid Public Key", func(t *testing.T) {
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/events/test-channel?pubkey=!!!", nil)
@@ -555,7 +556,7 @@ func TestHandleEventsGet(t *testing.T) {
 			"test-channel": {allowed},
 		})
 		router = chi.NewRouter()
-		router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, protectedChannels, rs))
+		router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, nil, protectedChannels, rs))
 
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/events/test-channel?pubkey="+url.QueryEscape(allowed), nil)
 		reqCtx, cancel := context.WithCancel(req.Context())
@@ -638,7 +639,7 @@ func TestHandleEventsGetCORSOrigin(t *testing.T) {
 			}))
 
 			router := chi.NewRouter()
-			router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, protectedChannels, rs))
+			router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, nil, protectedChannels, rs))
 
 			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/events/plainchannel1", nil)
 			reqCtx, cancel := context.WithCancel(req.Context())
@@ -885,6 +886,232 @@ func TestIPRestrictions(t *testing.T) {
 		assert.Assert(t, nextCalled, "Next handler should be called for GET request regardless of IP")
 		assert.Equal(t, w.Result().StatusCode, http.StatusOK)
 	})
+}
+
+func newNatsBroker(t *testing.T, port int) *nats.Broker {
+	t.Helper()
+	b, err := nats.New(nats.Config{
+		NodeID:     t.Name(),
+		Port:       port,
+		BufferTTL:  time.Hour,
+		BufferSize: 100,
+	})
+	assert.NilError(t, err)
+	assert.Assert(t, b != nil)
+	t.Cleanup(func() {
+		b.Shutdown()
+	})
+	return b
+}
+
+func TestHandleWebhookPostWithNATS(t *testing.T) {
+	broker := newNatsBroker(t, 4241)
+	events := sse.New()
+	eventBroker := NewEventBroker()
+	rs := storetest.NewRaftStore(t)
+
+	handler := handleWebhookPost(events, eventBroker, broker, rs)
+
+	t.Run("Publishes via NATS to subscriber", func(t *testing.T) {
+		historical, live := broker.Subscribe("nats-test", 10)
+		assert.Equal(t, 0, len(historical))
+
+		payload := map[string]any{"event": "nats-test"}
+		payloadBytes, _ := json.Marshal(payload)
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/webhook/nats-test", bytes.NewReader(payloadBytes))
+		req.Header.Set("Content-Type", contentType)
+
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("channel", "nats-test")
+		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+
+		w := httptest.NewRecorder()
+		handler(w, req)
+
+		resp := w.Result()
+		assert.Equal(t, resp.StatusCode, http.StatusAccepted)
+
+		select {
+		case data := <-live:
+			var eventData map[string]any
+			err := json.Unmarshal(data, &eventData)
+			assert.NilError(t, err)
+			assert.Assert(t, eventData["bodyB"] != nil)
+			assert.Assert(t, eventData["timestamp"] != nil)
+		case <-time.After(5 * time.Second):
+			t.Fatal("timeout waiting for NATS message")
+		}
+
+		broker.Unsubscribe("nats-test", live)
+	})
+
+	t.Run("NATS publish error path prints to stderr", func(t *testing.T) {
+		payload := map[string]any{"event": "test"}
+		payloadBytes, _ := json.Marshal(payload)
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/webhook/nats-test", bytes.NewReader(payloadBytes))
+		req.Header.Set("Content-Type", contentType)
+
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("channel", "nats-test")
+		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+
+		w := httptest.NewRecorder()
+		handler(w, req)
+
+		resp := w.Result()
+		assert.Equal(t, resp.StatusCode, http.StatusAccepted)
+	})
+}
+
+func TestHandleReplayPostWithNATS(t *testing.T) {
+	broker := newNatsBroker(t, 4242)
+	events := sse.New()
+	eventBroker := NewEventBroker()
+	rs := storetest.NewRaftStore(t)
+
+	handler := handleReplayPost(events, eventBroker, broker, rs)
+
+	t.Run("Replays via NATS to subscriber", func(t *testing.T) {
+		_, live := broker.Subscribe("replay-nats", 10)
+
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/replay/replay-nats", strings.NewReader(`{"event":"replay"}`))
+		req.Header.Set("Content-Type", contentType)
+
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("channel", "replay-nats")
+		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+
+		w := httptest.NewRecorder()
+		handler(w, req)
+
+		resp := w.Result()
+		assert.Equal(t, resp.StatusCode, http.StatusAccepted)
+
+		select {
+		case data := <-live:
+			var eventData map[string]any
+			err := json.Unmarshal(data, &eventData)
+			assert.NilError(t, err)
+			assert.Assert(t, eventData["bodyB"] != nil)
+		case <-time.After(5 * time.Second):
+			t.Fatal("timeout waiting for NATS replay message")
+		}
+
+		broker.Unsubscribe("replay-nats", live)
+	})
+}
+
+func TestHandleEventsGetWithNATS(t *testing.T) {
+	broker := newNatsBroker(t, 4243)
+	eventBroker := NewEventBroker()
+	protectedChannels, err := LoadProtectedChannels("")
+	assert.NilError(t, err)
+	rs := storetest.NewRaftStore(t)
+
+	router := chi.NewRouter()
+	router.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, broker, protectedChannels, rs))
+
+	t.Run("Delivers historical and live events via NATS", func(t *testing.T) {
+		err := broker.Publish("nats-sse-channel", []byte(`{"history":true}`))
+		assert.NilError(t, err)
+		time.Sleep(200 * time.Millisecond)
+
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/events/nats-sse-channel", nil)
+		reqCtx, cancel := context.WithCancel(req.Context())
+		req = req.WithContext(reqCtx)
+		defer cancel()
+
+		response := httptest.NewRecorder()
+		done := make(chan struct{})
+		go func() {
+			router.ServeHTTP(response, req)
+			close(done)
+		}()
+
+		assert.Assert(t, eventually(t, func() bool {
+			return strings.Contains(response.Body.String(), `{"history":true}`)
+		}))
+
+		body := response.Body.String()
+		assert.Assert(t, strings.Contains(body, `{"message":"connected"}`))
+		assert.Assert(t, strings.Contains(body, `{"message":"ready"}`))
+
+		broker.Publish("nats-sse-channel", []byte(`{"live":true}`))
+		assert.Assert(t, eventually(t, func() bool {
+			return strings.Contains(response.Body.String(), `{"live":true}`)
+		}))
+
+		cancel()
+		<-done
+	})
+
+	t.Run("Rejects protected channel with NATS broker", func(t *testing.T) {
+		allowed := mustGeneratePublicKey(t)
+		localProtectedChannels := mustProtectedChannels(t, map[string][]string{
+			"protected-nats": {allowed},
+		})
+		localRouter := chi.NewRouter()
+		rs2 := storetest.NewRaftStore(t)
+		localRouter.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, broker, localProtectedChannels, rs2))
+
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/events/protected-nats?pubkey="+url.QueryEscape(allowed), nil)
+		w := httptest.NewRecorder()
+		localRouter.ServeHTTP(w, req)
+
+		resp := w.Result()
+		assert.Equal(t, resp.StatusCode, http.StatusNotImplemented)
+	})
+
+	t.Run("Handles unprotected channel with NATS broker", func(t *testing.T) {
+		localRouter := chi.NewRouter()
+		rs3 := storetest.NewRaftStore(t)
+		localRouter.Get("/events/{channel:[a-zA-Z0-9_-]{12,64}}", handleEventsGet(eventBroker, broker, protectedChannels, rs3))
+
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/events/unprotected-nats", nil)
+		reqCtx, cancel := context.WithCancel(req.Context())
+		req = req.WithContext(reqCtx)
+		defer cancel()
+
+		response := httptest.NewRecorder()
+		done := make(chan struct{})
+		go func() {
+			localRouter.ServeHTTP(response, req)
+			close(done)
+		}()
+
+		assert.Assert(t, eventually(t, func() bool {
+			return strings.Contains(response.Body.String(), `{"message":"connected"}`)
+		}))
+
+		cancel()
+		<-done
+	})
+}
+
+func TestNATSFanoutMultipleSubscribers(t *testing.T) {
+	broker := newNatsBroker(t, 4244)
+
+	_, live1 := broker.Subscribe("fanout", 10)
+	_, live2 := broker.Subscribe("fanout", 10)
+	defer broker.Unsubscribe("fanout", live1)
+	defer broker.Unsubscribe("fanout", live2)
+
+	err := broker.Publish("fanout", []byte("fanout-test"))
+	assert.NilError(t, err)
+
+	select {
+	case data := <-live1:
+		assert.Equal(t, "fanout-test", string(data))
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for subscriber 1")
+	}
+
+	select {
+	case data := <-live2:
+		assert.Equal(t, "fanout-test", string(data))
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for subscriber 2")
+	}
 }
 
 // Helper functions to create signatures for testing

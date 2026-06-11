@@ -1,6 +1,8 @@
 package gosmee
 
 import (
+	"time"
+
 	"github.com/urfave/cli/v2"
 )
 
@@ -195,5 +197,34 @@ var serverFlags = []cli.Flag{
 		Name:    "bootstrap-config-file",
 		Usage:   "Path to bootstrap YAML/JSON config file (read once when FSM is empty)",
 		EnvVars: []string{"GOSMEE_BOOTSTRAP_CONFIG_FILE"},
+	},
+	&cli.IntFlag{
+		Name:    "nats-port",
+		Usage:   "NATS embedded server port (0 = disabled, uses in-memory EventBroker)",
+		Value:   0,
+		EnvVars: []string{"GOSMEE_NATS_PORT"},
+	},
+	&cli.IntFlag{
+		Name:    "nats-cluster-port",
+		Usage:   "NATS cluster route port for inter-node communication",
+		Value:   6222,
+		EnvVars: []string{"GOSMEE_NATS_CLUSTER_PORT"},
+	},
+	&cli.StringSliceFlag{
+		Name:    "nats-routes",
+		Usage:   "NATS cluster routes (nats://host:6222). Required for HA, same hosts as raft-peers",
+		EnvVars: []string{"GOSMEE_NATS_ROUTES"},
+	},
+	&cli.DurationFlag{
+		Name:    "nats-buffer-ttl",
+		Usage:   "How long to keep webhook data in ring buffer for late subscribers",
+		Value:   1 * time.Hour,
+		EnvVars: []string{"GOSMEE_NATS_BUFFER_TTL"},
+	},
+	&cli.IntFlag{
+		Name:    "nats-buffer-size",
+		Usage:   "Max number of webhook entries to keep in ring buffer",
+		Value:   10000,
+		EnvVars: []string{"GOSMEE_NATS_BUFFER_SIZE"},
 	},
 }

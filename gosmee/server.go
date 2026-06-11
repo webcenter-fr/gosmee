@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chmouel/gosmee/gosmee/nats"
 	"github.com/chmouel/gosmee/gosmee/store"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -282,7 +283,7 @@ func validateWebhookSignature(secrets []string, payload []byte, r *http.Request)
 	return false
 }
 
-func handleWebhookPost(events *sse.Server, eventBroker *EventBroker, rs *store.RaftStore) http.HandlerFunc {
+func handleWebhookPost(events *sse.Server, eventBroker *EventBroker, broker *nats.Broker, rs *store.RaftStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		now := time.Now().UTC()
 		if !strings.Contains(r.Header.Get("Content-Type"), contentType) {
@@ -331,10 +332,16 @@ func handleWebhookPost(events *sse.Server, eventBroker *EventBroker, rs *store.R
 			return
 		}
 
-		events.CreateStream(channel)
-		events.Publish(channel, &sse.Event{Data: reencoded})
+		if broker != nil {
+			if err := broker.Publish(channel, reencoded); err != nil {
+				fmt.Fprintf(os.Stderr, "WARNING: nats publish error: %v\n", err)
+			}
+		} else {
+			events.CreateStream(channel)
+			events.Publish(channel, &sse.Event{Data: reencoded})
 
-		eventBroker.Publish(channel, reencoded)
+			eventBroker.Publish(channel, reencoded)
+		}
 
 		w.Header().Set(versionHeaderName, strings.TrimSpace(string(Version)))
 
@@ -354,7 +361,7 @@ func handleWebhookPost(events *sse.Server, eventBroker *EventBroker, rs *store.R
 	}
 }
 
-func handleReplayPost(events *sse.Server, eventBroker *EventBroker, rs *store.RaftStore) http.HandlerFunc {
+func handleReplayPost(events *sse.Server, eventBroker *EventBroker, broker *nats.Broker, rs *store.RaftStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		channel := chi.URLParam(r, "channel")
 		if channel == "" {
@@ -407,9 +414,15 @@ func handleReplayPost(events *sse.Server, eventBroker *EventBroker, rs *store.Ra
 			return
 		}
 
-		events.CreateStream(channel)
-		events.Publish(channel, &sse.Event{Data: reencoded})
-		eventBroker.Publish(channel, reencoded)
+		if broker != nil {
+			if err := broker.Publish(channel, reencoded); err != nil {
+				fmt.Fprintf(os.Stderr, "WARNING: nats publish error: %v\n", err)
+			}
+		} else {
+			events.CreateStream(channel)
+			events.Publish(channel, &sse.Event{Data: reencoded})
+			eventBroker.Publish(channel, reencoded)
+		}
 
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = w.Write([]byte("replayed"))
@@ -552,7 +565,7 @@ func retVersion(w http.ResponseWriter, _ *http.Request) {
 	}
 }
 
-func handleEventsGet(eventBroker *EventBroker, protectedChannels *store.ProtectedChannels, rs *store.RaftStore) http.HandlerFunc {
+func handleEventsGet(eventBroker *EventBroker, broker *nats.Broker, protectedChannels *store.ProtectedChannels, rs *store.RaftStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		channel := chi.URLParam(r, "channel")
 		if channel == "" {
@@ -581,9 +594,10 @@ func handleEventsGet(eventBroker *EventBroker, protectedChannels *store.Protecte
 				return
 			}
 		}
-
-		subscriber := eventBroker.Subscribe(channel, pubKey)
-		defer eventBroker.Unsubscribe(channel, subscriber)
+		if broker != nil && pubKey != nil {
+			http.Error(w, "protected channels not supported with NATS broker", http.StatusNotImplemented)
+			return
+		}
 
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
@@ -610,20 +624,39 @@ func handleEventsGet(eventBroker *EventBroker, protectedChannels *store.Protecte
 
 		clientGone := r.Context().Done()
 
-		for {
-			select {
-			case <-clientGone:
-				return
-			case data, ok := <-subscriber.Events:
-				if !ok {
-					return
-				}
+		if broker != nil {
+			historical, live := broker.Subscribe(channel, 100)
+			defer broker.Unsubscribe(channel, live)
+
+			for _, data := range historical {
 				fmt.Fprintf(w, "data: %s\n\n", data)
 				flusher.Flush()
-			case <-ticker.C:
-				fmt.Fprint(w, ": keepalive\n\n")
-				flusher.Flush()
 			}
+
+			sseLoop(w, flusher, live, clientGone, ticker)
+		} else {
+			subscriber := eventBroker.Subscribe(channel, pubKey)
+			defer eventBroker.Unsubscribe(channel, subscriber)
+
+			sseLoop(w, flusher, subscriber.Events, clientGone, ticker)
+		}
+	}
+}
+
+func sseLoop(w http.ResponseWriter, flusher http.Flusher, events <-chan []byte, clientGone <-chan struct{}, ticker *time.Ticker) {
+	for {
+		select {
+		case <-clientGone:
+			return
+		case data, ok := <-events:
+			if !ok {
+				return
+			}
+			fmt.Fprintf(w, "data: %s\n\n", data)
+			flusher.Flush()
+		case <-ticker.C:
+			fmt.Fprint(w, ": keepalive\n\n")
+			flusher.Flush()
 		}
 	}
 }
@@ -670,6 +703,22 @@ func serve(c *cli.Context) error {
 	events.AutoReplay = false
 	events.AutoStream = true
 	eventBroker := NewEventBroker()
+
+	natsCfg := nats.Config{
+		NodeID:      c.String("raft-node-id"),
+		Port:        c.Int("nats-port"),
+		ClusterPort: c.Int("nats-cluster-port"),
+		Routes:      c.StringSlice("nats-routes"),
+		BufferTTL:   c.Duration("nats-buffer-ttl"),
+		BufferSize:  c.Int("nats-buffer-size"),
+	}
+	broker, natsErr := nats.New(natsCfg)
+	if natsErr != nil {
+		return fmt.Errorf("init nats broker: %w", natsErr)
+	}
+	if broker != nil {
+		defer broker.Shutdown()
+	}
 	autoCert := c.Bool("auto-cert")
 	certFile := c.String("tls-cert")
 	certKey := c.String("tls-key")
@@ -725,7 +774,7 @@ func serve(c *cli.Context) error {
 	mainRouter.Get("/health", retVersion)
 	mainRouter.Get("/livez", retVersion)
 
-	mainRouter.Get(eventsPath, handleEventsGet(eventBroker, protectedChannels, rs))
+	mainRouter.Get(eventsPath, handleEventsGet(eventBroker, broker, protectedChannels, rs))
 
 	// Auth routes (always registered, check dynamically)
 	mainRouter.Get("/login", LoginHandlerDynamic(rs))
@@ -773,8 +822,8 @@ func serve(c *cli.Context) error {
 	})
 
 	// POST routes on restricted router
-	restrictedRouter.Post(channelPath, handleWebhookPost(events, eventBroker, rs))
-	restrictedRouter.Post(replayPath, handleReplayPost(events, eventBroker, rs))
+	restrictedRouter.Post(channelPath, handleWebhookPost(events, eventBroker, broker, rs))
+	restrictedRouter.Post(replayPath, handleReplayPost(events, eventBroker, broker, rs))
 
 	// API routes — dynamic auth handles setup mode and authentication
 	apiRouter := chi.NewRouter()

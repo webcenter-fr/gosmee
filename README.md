@@ -385,6 +385,19 @@ The bootstrap file is read **once** on the very first boot when the Raft store i
 | `--raft-bind-addr` | `127.0.0.1:6001` | Raft TCP bind address for inter-node communication |
 | `--raft-peers` | | Other Raft node IDs and addresses (node2=addr:port,node3=addr:port) |
 | `--bootstrap-config-file` | | Path to bootstrap YAML/JSON config file (read once when FSM is empty) |
+|---|---|---|
+
+#### NATS Flags
+
+Available when using the embedded NATS server for real-time webhook fan-out across cluster instances.
+
+| Flag | Default | Description |
+|---|---|---|
+| `--nats-port` | `0` | Embedded NATS server client port. `0` = disabled (uses in-memory EventBroker) |
+| `--nats-cluster-port` | `6222` | NATS cluster route port for inter-node communication |
+| `--nats-routes` | | NATS cluster route URLs (`nats://host:6222`). Required for HA, same hosts as `--raft-peers` |
+| `--nats-buffer-ttl` | `1h` | How long webhook data is retained in the ring buffer for late subscribers |
+| `--nats-buffer-size` | `10000` | Max number of webhook entries kept in the ring buffer |
 
 #### Admin UI
 
@@ -483,6 +496,57 @@ Note: Long-running connections may occasionally cause errors with nginx. Contrib
 
 For a full security reference — including webhook signature validation, IP restrictions, payload limits, channel name protection, and encrypted channels — see [SECURITY.md](./SECURITY.md).
 
+## High Availability with NATS
+
+Gosmee uses a two-layer architecture for high availability:
+- **Raft** (ports 6001): replicates **configuration** (projects, users, global settings). Slow, durable, strongly consistent.
+- **NATS** (ports 4222/6222): distributes **webhook data** in real time. Fast, ephemeral, eventually consistent.
+
+When NATS is enabled (`--nats-port 4222`), each gosmee instance embeds a `nats-server` that forms a cluster with peers specified via `--nats-routes`. Webhook payloads published to any instance are fanned out to all instances via the NATS cluster, ensuring SSE clients receive events regardless of which instance they are connected to. A per-instance ring buffer (configurable via `--nats-buffer-ttl` and `--nats-buffer-size`) provides late subscriber catch-up.
+
+### Port layout
+
+| Port | Protocol | Purpose |
+|---|---|---|
+| 3333 | HTTP/HTTPS | Webhook ingestion + SSE + Admin UI + API |
+| 6001 | TCP (Raft) | Configuration consensus between Raft nodes |
+| 4222 | TCP (NATS client) | NATS client connections (in-process, localhost only) |
+| 6222 | TCP (NATS cluster) | NATS inter-node cluster routes |
+
+### HA deployment example
+
+```bash
+# Instance 1
+gosmee server \
+  --address 0.0.0.0 --port 3333 \
+  --public-url https://webhook.example.com \
+  --raft-dir /data/raft \
+  --raft-node-id node1 \
+  --raft-bind-addr 10.0.0.1:6001 \
+  --raft-peers node2=10.0.0.2:6001,node3=10.0.0.3:6001 \
+  --nats-port 4222 \
+  --nats-cluster-port 6222 \
+  --nats-routes nats://10.0.0.2:6222,nats://10.0.0.3:6222 \
+  --nats-buffer-ttl 1h \
+  --nats-buffer-size 10000 \
+  --bootstrap-config-file /etc/gosmee/bootstrap.yaml
+
+# Instance 2
+gosmee server \
+  --address 0.0.0.0 --port 3333 \
+  --public-url https://webhook.example.com \
+  --raft-dir /data/raft \
+  --raft-node-id node2 \
+  --raft-bind-addr 10.0.0.2:6001 \
+  --raft-peers node1=10.0.0.1:6001,node3=10.0.0.3:6001 \
+  --nats-port 4222 \
+  --nats-cluster-port 6222 \
+  --nats-routes nats://10.0.0.1:6222,nats://10.0.0.3:6222 \
+  --bootstrap-config-file /etc/gosmee/bootstrap.yaml
+```
+
+See [design.md](./design.md) for the full architecture document with data flow diagrams and HA scenario details.
+
 ## Replay Webhook Deliveries via the GitHub API (beta)
 
 If you'd rather not use a relay server with GitHub, you can replay webhook deliveries directly via the GitHub API.
@@ -568,6 +632,7 @@ Gosmee is webhook-specific. For other tunnelling solutions, check <https://githu
 - Raft provides a multi-node consensus layer for high availability, but there is no built-in TLS for Raft inter-node communication. Run Raft on private network interfaces and protect the Raft port with firewalls.
 - Recovery from a full cluster failure requires operator intervention (restore from snapshot or re-initialize the Raft cluster).
 - Protected channels with encryption are only available when using gosmee's own server (not smee.io).
+- Protected channels with end-to-end encryption are not supported when NATS mode is enabled (see [design.md](./design.md) for details).
 - This tool is primarily intended for development and testing environments. It hasn't undergone thorough security and performance reviews for all production deployment scenarios.
 
 [smee-sidecar](https://github.com/konflux-ci/smee-sidecar) is a service intended for monitoring gosmee deployments. It provides active health checks to verify that gosmee is serving requests.

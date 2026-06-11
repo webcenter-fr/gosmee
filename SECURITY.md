@@ -41,6 +41,8 @@ internet → [gosmee server] → [/login] → [API /admin]
 | Session cookie hijacking | Secure/HttpOnly cookie + HMAC-SHA256 signed tokens with 24h expiry |
 | Raft log tampering | Raft consensus protocol + BoltDB integrity |
 | Unauthorized config mutations | RBAC permission checks (global:write, users:write, rbac:write, project:write) |
+| NATS cluster eavesdropping / unauthorized connection | Firewall NATS cluster port (`6222`) to peer nodes only; use secure overlay network |
+| NATS ring buffer memory exhaustion | Configure `--nats-buffer-size` and `--nats-buffer-ttl` to limit memory consumption |
 
 ---
 
@@ -364,6 +366,15 @@ Raft inter-node communication uses TCP (not TLS in the current implementation).
 - Firewall the Raft port (`--raft-bind-addr`) to cluster nodes only
 - The Raft data directory (`--raft-dir`) contains all configuration including secrets — protect with filesystem permissions (`0700`)
 - In multi-node clusters, ensure Raft peers are specified via `--raft-peers` on all nodes
+
+## NATS Cluster Security
+
+NATS inter-node cluster routes use TCP (not TLS in the current implementation).
+- The NATS client port (`--nats-port`, default `4222`) binds to `127.0.0.1` and is for in-process use only — do not expose it externally.
+- The NATS cluster port (`--nats-cluster-port`, default `6222`) binds to `0.0.0.0` for inter-node communication. Firewall this port to cluster peers only.
+- NATS cluster routes are unencrypted. In production HA deployments, use a secure overlay network (VPC, VXLAN, WireGuard) or configure NATS TLS.
+- The NATS ring buffer is in-memory only — no persistence. Upon node restart, the buffer starts empty.
+- Protected channels with end-to-end encryption are not supported when NATS mode is enabled.
 
 ## Setup Mode
 
