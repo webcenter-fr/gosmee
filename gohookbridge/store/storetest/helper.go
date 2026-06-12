@@ -4,7 +4,7 @@ package storetest
 import (
 	"testing"
 
-	"github.com/chmouel/gosmee/gosmee/store"
+	"github.com/webcenter-fr/gohookbridge/gohookbridge/store"
 )
 
 func NewRaftStore(t *testing.T) *store.RaftStore {

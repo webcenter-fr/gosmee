@@ -1,4 +1,4 @@
-package gosmee
+package gohookbridge
 
 import (
 	"time"
@@ -111,7 +111,7 @@ var clientFlags = []cli.Flag{
 	&cli.StringFlag{
 		Name:    "channel",
 		Aliases: []string{"c"},
-		Usage:   "gosmee channel to listen, only useful when you are not use smee.io",
+		Usage:   "gohookbridge channel to listen, only useful when you are not use smee.io",
 		Value:   smeeChannel,
 	},
 	&cli.StringFlag{

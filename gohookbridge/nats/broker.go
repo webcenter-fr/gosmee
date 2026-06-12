@@ -40,7 +40,7 @@ func New(cfg Config) (*Broker, error) {
 	}
 
 	if cfg.NodeID == "" {
-		cfg.NodeID = "gosmee"
+		cfg.NodeID = "gohookbridge"
 	}
 
 	var routes []*url.URL

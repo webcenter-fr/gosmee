@@ -1,10 +1,10 @@
 [Unit]
-Description=Gosmee Server
+Description=Gohookbridge Server
 
 [Service]
-ExecStart=gosmee server
-User=gosmee
-EnvironmentFile=/etc/gosmee.env
+ExecStart=gohookbridge server
+User=gohookbridge
+EnvironmentFile=/etc/gohookbridge.env
 
 [Install]
 WantedBy=default.target

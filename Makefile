@@ -1,4 +1,4 @@
-NAME  := gosmee
+NAME  := gohookbridge
 TARGET_URL ?= http://localhost:8080
 SMEE_URL ?= https://smee.io/new
 IMAGE_VERSION ?= latest
@@ -33,12 +33,12 @@ html-coverage: ## generate html coverage
 	@go test $(COVERAGE_FLAGS) -coverprofile=tmp/c.out ./.../ && go tool cover -html=tmp/c.out
 
 clean:
-	@rm -rf $(OUTPUT_DIR)/gosmee
+	@rm -rf $(OUTPUT_DIR)/$(NAME)
 
 build: clean
 	@echo "building."
 	@mkdir -p $(OUTPUT_DIR)/
-	@go build  $(FLAGS)  -o $(OUTPUT_DIR)/gosmee main.go
+	@go build  $(FLAGS)  -o $(OUTPUT_DIR)/$(NAME) main.go
 
 lint: lint-go lint-md
 

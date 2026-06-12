@@ -1,4 +1,4 @@
-package gosmee
+package gohookbridge
 
 import (
 	"context"       // For context.DeadlineExceeded
@@ -26,7 +26,7 @@ import (
 
 var simpleJSON = `{
 	"x-foo": "bar",
-	"user-agent": "gosmee",
+	"user-agent": "gohookbridge",
 	"timestamp": "1650391429188",
 	"otherheader": "yolo",
 	"content-type": "application/json",
@@ -43,7 +43,7 @@ func TestGoSmeeGood(t *testing.T) {
 	m, err := p.parse(time.Now().UTC(), []byte(simpleJSON))
 	assert.NilError(t, err)
 	assert.Equal(t, m.headers["X-Foo"], "bar")
-	assert.Equal(t, m.headers["User-Agent"], "gosmee")
+	assert.Equal(t, m.headers["User-Agent"], "gohookbridge")
 	assert.Assert(t, strings.Contains(string(m.body), "hello"))
 	assert.Equal(t, m.eventType, "push")
 	assert.Equal(t, m.contentType, "application/json")
@@ -158,7 +158,7 @@ func TestParseVersion(t *testing.T) {
 // shellScriptTmplContent is based on the actual output observed from failed tests,
 // representing the template embedded in the version of client.go being tested.
 const shellScriptTmplContent = `#!/usr/bin/env bash
-# Copyright 2023 Chmouel Boudjnah <chmouel@chmouel.com>
+# Copyright 2026 Webcenter
 # Replay script with headers and JSON payload to the target controller.
 #
 # You can switch the targetURL with the first command line argument and you can
@@ -387,19 +387,19 @@ func TestBuildHeaders(t *testing.T) {
 	})
 
 	t.Run("Multiple Headers", func(t *testing.T) {
-		headers := map[string]string{"X-Foo": "bar", "User-Agent": "gosmee"}
+		headers := map[string]string{"X-Foo": "bar", "User-Agent": "gohookbridge"}
 		result := buildHeaders(headers)
 
 		// Check for presence of each header, order is not guaranteed
 		assert.Assert(t, strings.Contains(result, "X-Foo=bar "), "Result should contain 'X-Foo=bar '")
-		assert.Assert(t, strings.Contains(result, "User-Agent=gosmee "), "Result should contain 'User-Agent=gosmee '")
+		assert.Assert(t, strings.Contains(result, "User-Agent=gohookbridge "), "Result should contain 'User-Agent=gohookbridge '")
 
 		// Also check total length or split and check parts for more robustness
 		// Each "key=value " adds len(key) + 1 + len(value) + 1 characters.
 		// "X-Foo=bar " = 5 + 1 + 3 + 1 = 10
-		// "User-Agent=gosmee " = 10 + 1 + 6 + 1 = 18
-		// Total expected length = 10 + 18 = 28
-		assert.Equal(t, len(result), 28, "Result length mismatch for multiple headers")
+		// "User-Agent=gohookbridge " = 10 + 1 + 12 + 1 = 24
+		// Total expected length = 10 + 24 = 34
+		assert.Equal(t, len(result), 34, "Result length mismatch for multiple headers")
 
 		// Verify that there are exactly two headers separated by space, and ending with space
 		parts := strings.Split(strings.TrimSpace(result), " ")
@@ -922,7 +922,7 @@ func TestCheckServerVersion(t *testing.T) {
 		err := checkServerVersion(server.URL, clientVersion, logger, decorate)
 		assert.Assert(t, err != nil, "Expected an error when client is older")
 		if err != nil {
-			assert.Assert(t, strings.Contains(err.Error(), "Please upgrade your gosmee client"), "Error message mismatch")
+			assert.Assert(t, strings.Contains(err.Error(), "Please upgrade your gohookbridge client"), "Error message mismatch")
 		}
 	})
 
@@ -1046,7 +1046,7 @@ func TestCheckServerVersion(t *testing.T) {
 			err := checkServerVersion(server.URL, currentClientVersion, logger, decorate)
 			assert.Assert(t, err != nil, "Expected error as client is older than header version")
 			if err != nil {
-				assert.Assert(t, strings.Contains(err.Error(), "Please upgrade your gosmee client"))
+				assert.Assert(t, strings.Contains(err.Error(), "Please upgrade your gohookbridge client"))
 			}
 		})
 
@@ -1063,7 +1063,7 @@ func TestCheckServerVersion(t *testing.T) {
 			err := checkServerVersion(server.URL, currentClientVersion, logger, decorate)
 			assert.Assert(t, err != nil, "Expected error as client is older than JSON version")
 			if err != nil {
-				assert.Assert(t, strings.Contains(err.Error(), "Please upgrade your gosmee client"))
+				assert.Assert(t, strings.Contains(err.Error(), "Please upgrade your gohookbridge client"))
 			}
 		})
 	})
@@ -1090,7 +1090,7 @@ func TestCheckServerVersion(t *testing.T) {
 		err := checkServerVersion(server.URL, malformedClientVersion, logger, decorate)
 		assert.Assert(t, err != nil, "Expected an error as malformed client version ([0,0,0]) is older than server")
 		if err != nil {
-			assert.Assert(t, strings.Contains(err.Error(), "Please upgrade your gosmee client"), "Error message mismatch")
+			assert.Assert(t, strings.Contains(err.Error(), "Please upgrade your gohookbridge client"), "Error message mismatch")
 		}
 	})
 }
@@ -1368,7 +1368,7 @@ func TestClientSetupEventCallback(t *testing.T) {
 		t.Run("event with no type is not ignored", func(t *testing.T) {
 			replayServerCalled = false
 			eventNoType := &sse.Event{
-				Data: []byte(`{"user-agent":"gosmee-test", "body":{"key":"val"}, "content-type":"application/json"}`),
+				Data: []byte(`{"user-agent":"gohookbridge-test", "body":{"key":"val"}, "content-type":"application/json"}`),
 			}
 			saveCalled, replayCalled, err := processTestEvent(t, gs, baseTime, eventNoType, nil, replayServer)
 			assert.NilError(t, err, "Error in processTestEvent for event with no type")
@@ -1458,7 +1458,7 @@ func TestClientSetupKeyFileWithSmeeIOFails(t *testing.T) {
 }
 
 func TestPrepareSubscription(t *testing.T) {
-	t.Run("plaintext gosmee server does not require a key file", func(t *testing.T) {
+	t.Run("plaintext gohookbridge server does not require a key file", func(t *testing.T) {
 		channel, sseURL, privateKey, err := prepareSubscription("https://example.com/plainchannel", "")
 		assert.NilError(t, err)
 		assert.Equal(t, channel, "plainchannel")
@@ -1466,7 +1466,7 @@ func TestPrepareSubscription(t *testing.T) {
 		assert.Assert(t, privateKey == nil)
 	})
 
-	t.Run("protected gosmee server appends public key", func(t *testing.T) {
+	t.Run("protected gohookbridge server appends public key", func(t *testing.T) {
 		keyPath := filepath.Join(t.TempDir(), "client-key.json")
 		publicKey, privateKey, err := GenerateKeyPair()
 		assert.NilError(t, err)

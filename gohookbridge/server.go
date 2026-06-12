@@ -1,4 +1,4 @@
-package gosmee
+package gohookbridge
 
 import (
 	"crypto/hmac"
@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chmouel/gosmee/gosmee/nats"
-	"github.com/chmouel/gosmee/gosmee/store"
+	"github.com/webcenter-fr/gohookbridge/gohookbridge/nats"
+	"github.com/webcenter-fr/gohookbridge/gohookbridge/store"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/r3labs/sse/v2"

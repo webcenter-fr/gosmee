@@ -1,19 +1,19 @@
-# gosmee - A webhook forwarder, relayer, and replayer
+# gohookbridge - A webhook forwarder, relayer, and replayer
 
-<img  align="right" alt="gosmee logo" src="https://github.com/user-attachments/assets/f032b06f-480b-4a47-9fe3-2e350adf98fb" width="120">
+<img  align="right" alt="gohookbridge logo" src="https://github.com/user-attachments/assets/f032b06f-480b-4a47-9fe3-2e350adf98fb" width="120">
 
-Gosmee is a webhook relayer that runs anywhere with ease. It also serves as a GitHub Hooks replayer using the GitHub API.
+Gohookbridge is a webhook relayer that runs anywhere with ease. It also serves as a GitHub Hooks replayer using the GitHub API.
 
 ## Description
 
-Gosmee enables you to relay webhooks from itself (as a server) or from <https://smee.io> to your local laptop or infrastructure hidden from the public internet.
+Gohookbridge enables you to relay webhooks from itself (as a server) or from <https://smee.io> to your local laptop or infrastructure hidden from the public internet.
 
 It makes exposing services on your local network (like localhost) or behind a VPN quite straightforward. This allows public services, such as GitHub, to push webhooks directly to your local environment.
 
 Here's how it works:
 
-1. Configure your webhook to send events to a <https://smee.io/> URL or to your publicly accessible Gosmee server.
-2. Run the Gosmee client on your local machine to fetch these events and forward them to your local service.
+1. Configure your webhook to send events to a <https://smee.io/> URL or to your publicly accessible Gohookbridge server.
+2. Run the Gohookbridge client on your local machine to fetch these events and forward them to your local service.
 
 This creates a proper bridge between GitHub webhooks and your local development environment.
 
@@ -21,19 +21,19 @@ Alternatively, if you'd rather not use a relay server, you can use the GitHub AP
 
 ### Diagram
 
-For those who prefer a visual explanation of how gosmee works:
+For those who prefer a visual explanation of how gohookbridge works:
 
 #### Simple
 
-![diagram](./.github/gosmee-diag.png)
+![diagram](./.github/gohookbridge-diag.png)
 
 #### Detailed
 
 ```mermaid
 sequenceDiagram
     participant SP as Service Provider (e.g., GitHub)
-    participant GS as Gosmee Server (Public URL / smee.io)
-    participant GC as Gosmee Client (Local / Private Network)
+    participant GS as Gohookbridge Server (Public URL / smee.io)
+    participant GC as Gohookbridge Client (Local / Private Network)
     participant LS as Local Service (e.g., localhost:3000)
 
     Note over GC, LS: Runs in private network/local machine
@@ -57,7 +57,7 @@ Learn more about the background and features of this project in this blog post: 
 
 ### Live Event Feed
 
-The web interface of the gosmee server features a live event feed that shows webhook events in real-time:
+The web interface of the gohookbridge server features a live event feed that shows webhook events in real-time:
 
 - Live status indicator showing connection state
 - Event counter showing number of received events
@@ -77,39 +77,39 @@ Each event in the feed shows:
 
 ### Release
 
-Please visit the [release](https://github.com/chmouel/gosmee/releases) page and choose the appropriate archive or package for your platform.
+Please visit the [release](https://github.com/webcenter-fr/gohookbridge/releases) page and choose the appropriate archive or package for your platform.
 
 ## Homebrew
 
 ```shell
-brew tap chmouel/gosmee https://github.com/chmouel/gosmee
-brew install gosmee
+brew tap webcenter-fr/gohookbridge https://github.com/webcenter-fr/gohookbridge
+brew install gohookbridge
 ```
 
-## [Arch](https://aur.archlinux.org/packages/gosmee-bin)
+## [Arch](https://aur.archlinux.org/packages/gohookbridge-bin)
 
 ```shell
-yay -S gosmee-bin
+yay -S gohookbridge-bin
 ```
 
 ### Docker
 
-#### Gosmee client with Docker
+#### Gohookbridge client with Docker
 
 ```shell
-docker run ghcr.io/chmouel/gosmee:latest
+docker run ghcr.io/webcenter-fr/gohookbridge:latest
 ```
 
-#### Gosmee server with Docker
+#### Gohookbridge server with Docker
 
 ```shell
-docker run -d -p 3026:3026 --restart always --name example.org ghcr.io/chmouel/gosmee:latest server --port 3026 --address 0.0.0.0 --public-url https://example.org
+docker run -d -p 3026:3026 --restart always --name example.org ghcr.io/webcenter-fr/gohookbridge:latest server --port 3026 --address 0.0.0.0 --public-url https://example.org
 ```
 
 ### GO
 
 ```shell
-go install -v github.com/chmouel/gosmee@latest
+go install -v github.com/webcenter-fr/gohookbridge@latest
 ```
 
 ### Git
@@ -118,16 +118,16 @@ Clone the repository and use:
 
 ```shell
 -$ make build
--$ ./bin/gosmee --help
+-$ ./bin/gohookbridge --help
 ```
 
 ### [Nix/NixOS](https://nixos.org/)
 
-Gosmee is available from [`nixpkgs`](https://github.com/NixOS/nixpkgs).
+Gohookbridge is available from [`nixpkgs`](https://github.com/NixOS/nixpkgs).
 
 ```shell
-nix-env -iA gosmee
-nix run nixpkgs#gosmee -- --help # your args are here
+nix-env -iA gohookbridge
+nix run nixpkgs#gohookbridge -- --help # your args are here
 ```
 
 ### System Services
@@ -136,19 +136,19 @@ System service example files for macOS and Linux are available in the [misc](./m
 
 ### Kubernetes
 
-You can deploy gosmee on Kubernetes to relay webhooks to your internal services.
+You can deploy gohookbridge on Kubernetes to relay webhooks to your internal services.
 
 Two deployment configurations are available:
 
-- [gosmee-server-deployment.yaml](./misc/gosmee-server-deployment.yaml) - For deploying the public-facing server component
-- [gosmee-client-deployment.yaml](./misc/gosmee-client-deployment.yaml) - For deploying the client component that forwards to internal services
+- [gohookbridge-server-deployment.yaml](./misc/gohookbridge-server-deployment.yaml) - For deploying the public-facing server component
+- [gohookbridge-client-deployment.yaml](./misc/gohookbridge-client-deployment.yaml) - For deploying the client component that forwards to internal services
 
 #### Server Deployment
 
 The server deployment exposes a public webhook endpoint to receive incoming webhook events:
 
 ```shell
-kubectl apply -f misc/gosmee-server-deployment.yaml
+kubectl apply -f misc/gohookbridge-server-deployment.yaml
 ```
 
 Key configuration:
@@ -158,19 +158,19 @@ Key configuration:
 - Set `--raft-dir` to a persistent volume for Raft data durability
 - Add `--bootstrap-config-file` pointing to a ConfigMap or Secret with your bootstrap configuration
 - For security, configure webhook signatures, allowed IPs, and auth via `bootstrap.yaml` or Admin UI
-- Configure `trust_proxy` in global config when your Ingress is the sole path to gosmee and overwrites `X-Forwarded-For` / `X-Real-IP`; otherwise the allowlist can be bypassed by spoofed headers (see [SECURITY.md](./SECURITY.md#trusting-proxy-headers-safely))
+- Configure `trust_proxy` in global config when your Ingress is the sole path to gohookbridge and overwrites `X-Forwarded-For` / `X-Real-IP`; otherwise the allowlist can be bypassed by spoofed headers (see [SECURITY.md](./SECURITY.md#trusting-proxy-headers-safely))
 
 #### Client Deployment
 
-The client deployment connects to a gosmee server (either your own or smee.io) and forwards webhook events to internal services:
+The client deployment connects to a gohookbridge server (either your own or smee.io) and forwards webhook events to internal services:
 
 ```shell
-kubectl apply -f misc/gosmee-client-deployment.yaml
+kubectl apply -f misc/gohookbridge-client-deployment.yaml
 ```
 
 Key configuration:
 
-- Adjust the first argument to your gosmee server URL or smee.io channel
+- Adjust the first argument to your gohookbridge server URL or smee.io channel
 - Change the second argument to your internal service URL (e.g., `http://service.namespace:8080`)
 - The `--saveDir` flag enables saving webhook payloads to `/tmp/save` for later inspection
 
@@ -178,14 +178,14 @@ For detailed configuration options, please refer to the documentation comments i
 
 ### Shell completion
 
-Shell completions are available for gosmee:
+Shell completions are available for gohookbridge:
 
 ```shell
 # BASH
-source <(gosmee completion bash)
+source <(gohookbridge completion bash)
 
 # ZSH
-source <(gosmee completion zsh)
+source <(gohookbridge completion zsh)
 ```
 
 ## Usage
@@ -199,7 +199,7 @@ If you want to use the <https://hook.pipelinesascode.com> service then you can d
 Once you have the relay URL, the basic usage is:
 
 ```shell
-gosmee client https://smee.io/aBcDeF https://localhost:8080
+gohookbridge client https://smee.io/aBcDeF https://localhost:8080
 ```
 
 This command will relay all payloads received by the smee URL to a service running on <http://localhost:8080>.
@@ -207,7 +207,7 @@ This command will relay all payloads received by the smee URL to a service runni
 You can also save all relays as shell scripts for easy replay:
 
 ```shell
-gosmee client --saveDir /tmp/savedreplay https://smee.io/aBcDeF https://localhost:8080
+gohookbridge client --saveDir /tmp/savedreplay https://smee.io/aBcDeF https://localhost:8080
 ```
 
 This command saves the JSON data of new payloads to `/tmp/savedreplay/timestamp.json` and creates shell scripts with cURL options at `/tmp/savedreplay/timestamp.sh`. Replay webhooks easily by running these scripts.
@@ -218,18 +218,18 @@ You can configure the SSE client buffer size (in bytes) with the `--sse-buffer-s
 
 Protected channels are optional and only apply to channel IDs listed in the server's `--encrypted-channels-file`.
 
-Plaintext gosmee channels still work without a key file:
+Plaintext gohookbridge channels still work without a key file:
 
 ```shell
-gosmee client https://myserverurl/plain-channel https://localhost:8080
+gohookbridge client https://myserverurl/plain-channel https://localhost:8080
 ```
 
-When connecting to a protected channel on your own `gosmee server`, the client must use a pre-generated keypair file. There is no client-side auto-generation during `gosmee client` startup.
+When connecting to a protected channel on your own `gohookbridge server`, the client must use a pre-generated keypair file. There is no client-side auto-generation during `gohookbridge client` startup.
 
 Generate a keypair once:
 
 ```shell
-gosmee keygen --key-file ~/.config/gosmee/client-key.json
+gohookbridge keygen --key-file ~/.config/gohookbridge/client-key.json
 ```
 
 This writes the private key file and prints the corresponding public key to stdout. Add that public key to the server's protected-channel config.
@@ -237,20 +237,20 @@ This writes the private key file and prints the corresponding public key to stdo
 Then connect with the key file:
 
 ```shell
-gosmee client --encryption-key-file ~/.config/gosmee/client-key.json https://myserverurl/CHANNEL_ID https://localhost:8080
+gohookbridge client --encryption-key-file ~/.config/gohookbridge/client-key.json https://myserverurl/CHANNEL_ID https://localhost:8080
 ```
 
 Notes:
 
-- This protected-channel flow only works with gosmee's own SSE endpoint. `https://smee.io` does not use client keys.
-- For gosmee channels that are not listed in `--encrypted-channels-file`, `--encryption-key-file` is not needed and payloads stay plaintext.
-- Payloads are encrypted from the gosmee server to authorized clients. The gosmee server still sees plaintext when it receives the webhook.
+- This protected-channel flow only works with gohookbridge's own SSE endpoint. `https://smee.io` does not use client keys.
+- For gohookbridge channels that are not listed in `--encrypted-channels-file`, `--encryption-key-file` is not needed and payloads stay plaintext.
+- Payloads are encrypted from the gohookbridge server to authorized clients. The gohookbridge server still sees plaintext when it receives the webhook.
 - Saved payloads from `--saveDir` are written after decryption on the client side.
 
 For those who prefer [HTTPie](https://httpie.io) over cURL, you can generate HTTPie-based replay scripts:
 
 ```shell
-gosmee client --httpie --saveDir /tmp/savedreplay https://smee.io/aBcDeF https://localhost:8080
+gohookbridge client --httpie --saveDir /tmp/savedreplay https://smee.io/aBcDeF https://localhost:8080
 ```
 
 This will create replay scripts that use the `http` command instead of `curl`. The generated scripts support the same features as cURL scripts; the output will be rather nicer and presented in colour.
@@ -268,7 +268,7 @@ Output logs as JSON with `--output json` (which implies `--nocolor`).
 You can execute a shell command whenever a webhook event is received using `--exec`:
 
 ```shell
-gosmee client --exec 'jq . $GOSMEE_PAYLOAD_FILE' https://smee.io/aBcDeF http://localhost:8080
+gohookbridge client --exec 'jq . $GOSMEE_PAYLOAD_FILE' https://smee.io/aBcDeF http://localhost:8080
 ```
 
 The payload and headers are written to temporary files (automatically cleaned up after the command finishes). The following environment variables are set:
@@ -285,10 +285,10 @@ The payload and headers are written to temporary files (automatically cleaned up
 To only run the command for specific event types, use `--exec-on-events`:
 
 ```shell
-gosmee client --exec './handle-push.sh' --exec-on-events push --exec-on-events pull_request https://smee.io/aBcDeF http://localhost:8080
+gohookbridge client --exec './handle-push.sh' --exec-on-events push --exec-on-events pull_request https://smee.io/aBcDeF http://localhost:8080
 ```
 
-By default, `--exec` runs with a minimal, safe environment (for example `PATH`, `HOME`, and locale-related variables), not the full gosmee process environment. To pass additional variables through, use `--exec-env-vars VAR_NAME` (repeat the flag for multiple names), or set `GOSMEE_EXEC_ENV_VARS` as a comma-separated list.
+By default, `--exec` runs with a minimal, safe environment (for example `PATH`, `HOME`, and locale-related variables), not the full gohookbridge process environment. To pass additional variables through, use `--exec-env-vars VAR_NAME` (repeat the flag for multiple names), or set `GOSMEE_EXEC_ENV_VARS` as a comma-separated list.
 
 The `--exec` command runs **synchronously** after the webhook is forwarded to the target URL (if replay is enabled). A slow command will delay processing of subsequent events. If you need asynchronous execution, background your command (e.g., `--exec './my-script.sh &'`). A non-zero exit code is logged as an error but does not stop processing further events.
 
@@ -331,22 +331,22 @@ Scripts also respect the `GOSMEE_DEBUG_SERVICE` environment variable for alterna
 
 ### Server
 
-With `gosmee server` you can run your own relay server instead of using <https://smee.io>.
+With `gohookbridge server` you can run your own relay server instead of using <https://smee.io>.
 
-By default, `gosmee server` binds to `localhost` on port `3333`. For practical use, you'll want to expose it to your public IP or behind a proxy using the `--address` and `--port` flags.
+By default, `gohookbridge server` binds to `localhost` on port `3333`. For practical use, you'll want to expose it to your public IP or behind a proxy using the `--address` and `--port` flags.
 
 For security, you can use Let's Encrypt certificates with the `--tls-cert` and `--tls-key` flags.
 
 Configuration is managed through the Raft consensus store, bootstrapped via `bootstrap.yaml` or managed through the Admin UI at `/admin`.
 
-There are many flags available - check them with `gosmee server --help`.
+There are many flags available - check them with `gohookbridge server --help`.
 
 #### Bootstrap Configuration
 
 On first boot, pass a `bootstrap.yaml` file to initialize the Raft store with an admin user, projects, and global settings:
 
 ```shell
-gosmee server --bootstrap-config-file /etc/gosmee/bootstrap.yaml
+gohookbridge server --bootstrap-config-file /etc/gohookbridge/bootstrap.yaml
 ```
 
 Example `bootstrap.yaml`:
@@ -427,7 +427,7 @@ http://localhost:3333/NqybHcEi
 
 #### Protected client channels
 
-If you want specific channels to be key-protected, enable `encryption_enabled` on the project via `bootstrap.yaml` or Admin UI, and add authorized client public keys in `encryption_public_keys`. Only channels with encryption enabled require authorized client keys and encrypted SSE delivery. All other gosmee channels continue to work in legacy plaintext mode.
+If you want specific channels to be key-protected, enable `encryption_enabled` on the project via `bootstrap.yaml` or Admin UI, and add authorized client public keys in `encryption_public_keys`. Only channels with encryption enabled require authorized client keys and encrypted SSE delivery. All other gohookbridge channels continue to work in legacy plaintext mode.
 
 Example project with encryption:
 
@@ -450,7 +450,7 @@ Important:
 
 #### Caddy
 
-[Caddy](https://caddyserver.com/) is rather ideal for running gosmee server:
+[Caddy](https://caddyserver.com/) is rather ideal for running gohookbridge server:
 
 ```caddyfile
 https://webhook.mydomain {
@@ -465,7 +465,7 @@ It automatically configures Let's Encrypt certificates for you.
 
 #### Nginx
 
-Running gosmee server behind nginx requires some configuration:
+Running gohookbridge server behind nginx requires some configuration:
 
 ```nginx
     location / {
@@ -480,9 +480,9 @@ Running gosmee server behind nginx requires some configuration:
 ```
 
 > [!IMPORTANT]
-> If you run gosmee with `trust_proxy: true` in global config (required for IP allowlisting to work behind a proxy), the proxy must be the only way to reach gosmee and must **overwrite** the forwarded headers. The examples above bind/proxy to `127.0.0.1:3333`, so keep that port off the public internet (do not publish it directly).
+> If you run gohookbridge with `trust_proxy: true` in global config (required for IP allowlisting to work behind a proxy), the proxy must be the only way to reach gohookbridge and must **overwrite** the forwarded headers. The examples above bind/proxy to `127.0.0.1:3333`, so keep that port off the public internet (do not publish it directly).
 >
-> The nginx snippet sets `X-Forwarded-For $remote_addr` (the connection address) rather than `$proxy_add_x_forwarded_for`. The latter *appends* to any client-supplied `X-Forwarded-For`, which would leave an attacker-controlled value first — and gosmee trusts the first entry. See [SECURITY.md](./SECURITY.md#trusting-proxy-headers-safely) for details.
+> The nginx snippet sets `X-Forwarded-For $remote_addr` (the connection address) rather than `$proxy_add_x_forwarded_for`. The latter *appends* to any client-supplied `X-Forwarded-For`, which would leave an attacker-controlled value first — and gohookbridge trusts the first entry. See [SECURITY.md](./SECURITY.md#trusting-proxy-headers-safely) for details.
 
 Note: Long-running connections may occasionally cause errors with nginx. Contributions to debug this are most welcome.
 
@@ -498,11 +498,11 @@ For a full security reference — including webhook signature validation, IP res
 
 ## High Availability with NATS
 
-Gosmee uses a two-layer architecture for high availability:
+Gohookbridge uses a two-layer architecture for high availability:
 - **Raft** (ports 6001): replicates **configuration** (projects, users, global settings). Slow, durable, strongly consistent.
 - **NATS** (ports 4222/6222): distributes **webhook data** in real time. Fast, ephemeral, eventually consistent.
 
-When NATS is enabled (`--nats-port 4222`), each gosmee instance embeds a `nats-server` that forms a cluster with peers specified via `--nats-routes`. Webhook payloads published to any instance are fanned out to all instances via the NATS cluster, ensuring SSE clients receive events regardless of which instance they are connected to. A per-instance ring buffer (configurable via `--nats-buffer-ttl` and `--nats-buffer-size`) provides late subscriber catch-up.
+When NATS is enabled (`--nats-port 4222`), each gohookbridge instance embeds a `nats-server` that forms a cluster with peers specified via `--nats-routes`. Webhook payloads published to any instance are fanned out to all instances via the NATS cluster, ensuring SSE clients receive events regardless of which instance they are connected to. A per-instance ring buffer (configurable via `--nats-buffer-ttl` and `--nats-buffer-size`) provides late subscriber catch-up.
 
 ### Port layout
 
@@ -517,7 +517,7 @@ When NATS is enabled (`--nats-port 4222`), each gosmee instance embeds a `nats-s
 
 ```bash
 # Instance 1
-gosmee server \
+gohookbridge server \
   --address 0.0.0.0 --port 3333 \
   --public-url https://webhook.example.com \
   --raft-dir /data/raft \
@@ -529,10 +529,10 @@ gosmee server \
   --nats-routes nats://10.0.0.2:6222,nats://10.0.0.3:6222 \
   --nats-buffer-ttl 1h \
   --nats-buffer-size 10000 \
-  --bootstrap-config-file /etc/gosmee/bootstrap.yaml
+  --bootstrap-config-file /etc/gohookbridge/bootstrap.yaml
 
 # Instance 2
-gosmee server \
+gohookbridge server \
   --address 0.0.0.0 --port 3333 \
   --public-url https://webhook.example.com \
   --raft-dir /data/raft \
@@ -542,7 +542,7 @@ gosmee server \
   --nats-port 4222 \
   --nats-cluster-port 6222 \
   --nats-routes nats://10.0.0.1:6222,nats://10.0.0.3:6222 \
-  --bootstrap-config-file /etc/gosmee/bootstrap.yaml
+  --bootstrap-config-file /etc/gohookbridge/bootstrap.yaml
 ```
 
 See [design.md](./design.md) for the full architecture document with data flow diagrams and HA scenario details.
@@ -561,19 +561,19 @@ Currently supports replaying webhooks from Repositories and Organisations (GitHu
 First, find the Hook ID:
 
 ```shell
-gosmee replay --github-token=$GITHUB_TOKEN --list-hooks org/repo
+gohookbridge replay --github-token=$GITHUB_TOKEN --list-hooks org/repo
 ```
 
 List hooks for an organisation:
 
 ```shell
-gosmee replay --github-token=$GITHUB_TOKEN --list-hooks org
+gohookbridge replay --github-token=$GITHUB_TOKEN --list-hooks org
 ```
 
 Start listening and replaying events on a local server:
 
 ```shell
-gosmee replay --github-token=$GITHUB_TOKEN org/repo HOOK_ID http://localhost:8080
+gohookbridge replay --github-token=$GITHUB_TOKEN org/repo HOOK_ID http://localhost:8080
 ```
 
 This will listen to all **new** events and replay them to <http://localhost:8080>.
@@ -581,25 +581,25 @@ This will listen to all **new** events and replay them to <http://localhost:8080
 Replay all events received since a specific time (UTC format `2023-12-19T12:31:12`):
 
 ```shell
-gosmee replay --time-since=2023-12-19T09:00:00 --github-token=$GITHUB_TOKEN org/repo HOOK_ID http://localhost:8080
+gohookbridge replay --time-since=2023-12-19T09:00:00 --github-token=$GITHUB_TOKEN org/repo HOOK_ID http://localhost:8080
 ```
 
 To find the right date, list all deliveries:
 
 ```shell
-gosmee replay --github-token=$GITHUB_TOKEN --list-deliveries org/repo HOOK_ID
+gohookbridge replay --github-token=$GITHUB_TOKEN --list-deliveries org/repo HOOK_ID
 ```
 
 >[!NOTE]
->`gosmee replay` doesn't support paging yet and lists only the last 100 deliveries. Specifying a date older than the last 100 deliveries won't work.
+>`gohookbridge replay` doesn't support paging yet and lists only the last 100 deliveries. Specifying a date older than the last 100 deliveries won't work.
 >
->When rate limited, gosmee will fail without recovery mechanisms.
+>When rate limited, gohookbridge will fail without recovery mechanisms.
 
 ## Replay Viewer Utility
 
 <https://github.com/user-attachments/assets/dbd0978a-a8ef-4e77-b498-672497567b39>
 
-Gosmee includes a helper script [`misc/replayview`](./misc/replayview) for interactively browsing, previewing, and replaying webhook events saved by the client (`--saveDir`). This tool lets you:
+Gohookbridge includes a helper script [`misc/replayview`](./misc/replayview) for interactively browsing, previewing, and replaying webhook events saved by the client (`--saveDir`). This tool lets you:
 
 - Fuzzy-find replay shell scripts and their JSON payloads
 - Preview event metadata, headers, and payloads
@@ -624,18 +624,18 @@ See the script header or run with `-h` for full options and details.
 
 ## Beyond Webhook
 
-Gosmee is webhook-specific. For other tunnelling solutions, check <https://github.com/anderspitman/awesome-tunneling>. Recommended alternatives include [go-http-tunnel](https://github.com/mmatczuk/go-http-tunnel) or [tailscale](https://tailscale.com/).
+Gohookbridge is webhook-specific. For other tunnelling solutions, check <https://github.com/anderspitman/awesome-tunneling>. Recommended alternatives include [go-http-tunnel](https://github.com/mmatczuk/go-http-tunnel) or [tailscale](https://tailscale.com/).
 
 ## Caveats
 
 - Auth and RBAC are now production-grade features. The Admin UI at `/admin` provides session-based authentication, OIDC support, and role-based access control.
 - Raft provides a multi-node consensus layer for high availability, but there is no built-in TLS for Raft inter-node communication. Run Raft on private network interfaces and protect the Raft port with firewalls.
 - Recovery from a full cluster failure requires operator intervention (restore from snapshot or re-initialize the Raft cluster).
-- Protected channels with encryption are only available when using gosmee's own server (not smee.io).
+- Protected channels with encryption are only available when using gohookbridge's own server (not smee.io).
 - Protected channels with end-to-end encryption are not supported when NATS mode is enabled (see [design.md](./design.md) for details).
 - This tool is primarily intended for development and testing environments. It hasn't undergone thorough security and performance reviews for all production deployment scenarios.
 
-[smee-sidecar](https://github.com/konflux-ci/smee-sidecar) is a service intended for monitoring gosmee deployments. It provides active health checks to verify that gosmee is serving requests.
+[smee-sidecar](https://github.com/konflux-ci/smee-sidecar) is a service intended for monitoring gohookbridge deployments. It provides active health checks to verify that gohookbridge is serving requests.
 
 ## Thanks
 
@@ -644,7 +644,7 @@ Gosmee is webhook-specific. For other tunnelling solutions, check <https://githu
 
 ## Copyright
 
-[Apache-2.0](./LICENSE)
+[MIT](./LICENSE)
 
 ## Authors
 

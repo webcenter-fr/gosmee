@@ -1,4 +1,4 @@
-module github.com/chmouel/gosmee
+module github.com/webcenter-fr/gohookbridge
 
 go 1.25.0
 

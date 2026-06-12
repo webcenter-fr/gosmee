@@ -1,4 +1,4 @@
-package gosmee
+package gohookbridge
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chmouel/gosmee/gosmee/store"
+	"github.com/webcenter-fr/gohookbridge/gohookbridge/store"
 	"golang.org/x/crypto/bcrypt"
 )
 

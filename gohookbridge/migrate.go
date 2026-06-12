@@ -1,4 +1,4 @@
-package gosmee
+package gohookbridge
 
 import (
 	"fmt"
@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/chmouel/gosmee/gosmee/store"
+	"github.com/webcenter-fr/gohookbridge/gohookbridge/store"
 	"github.com/urfave/cli/v2"
 	"gopkg.in/yaml.v3"
 )
@@ -75,6 +75,6 @@ func migrateConfig(c *cli.Context) error {
 
 	fmt.Fprintln(os.Stdout, string(out))
 	fmt.Fprintln(os.Stderr, "# Above is your migrated bootstrap.yaml configuration.")
-	fmt.Fprintln(os.Stderr, "# Save it to a file and pass --bootstrap-config-file=path/to/bootstrap.yaml to gosmee server.")
+	fmt.Fprintln(os.Stderr, "# Save it to a file and pass --bootstrap-config-file=path/to/bootstrap.yaml to gohookbridge server.")
 	return nil
 }

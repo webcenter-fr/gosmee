@@ -1,4 +1,4 @@
-package gosmee
+package gohookbridge
 
 import (
 	"bytes"
@@ -20,9 +20,9 @@ import (
 	"github.com/r3labs/sse/v2"
 	"gotest.tools/v3/assert"
 
-	"github.com/chmouel/gosmee/gosmee/nats"
-	"github.com/chmouel/gosmee/gosmee/store"
-	"github.com/chmouel/gosmee/gosmee/store/storetest"
+	"github.com/webcenter-fr/gohookbridge/gohookbridge/nats"
+	"github.com/webcenter-fr/gohookbridge/gohookbridge/store"
+	"github.com/webcenter-fr/gohookbridge/gohookbridge/store/storetest"
 )
 
 func TestEventBroker(t *testing.T) {

@@ -1,4 +1,4 @@
-package gosmee
+package gohookbridge
 
 import (
 	"encoding/json"

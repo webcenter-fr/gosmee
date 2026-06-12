@@ -1,12 +1,12 @@
 before:
   hooks:
-    - /bin/sh -c "printf {{.Version }} > gosmee/templates/version"
+    - /bin/sh -c "printf {{.Version }} > gohookbridge/templates/version"
 
 builds:
   - env:
       - CGO_ENABLED=0
     main: ./
-    binary: gosmee
+    binary: gohookbridge
     goos:
       - linux
       - darwin
@@ -34,21 +34,21 @@ archives:
       - goos: windows
         format: zip
 brews:
-  - name: gosmee
+  - name: gohookbridge
     repository:
-      owner: chmouel
-      name: gosmee
+      owner: webcenter-fr
+      name: gohookbridge
     directory: Formula
-    homepage: "https://github.com/chmouel/gosmee"
-    description: "gosmee - A webhook and https://smee.io forwarder"
+    homepage: "https://github.com/webcenter-fr/gohookbridge"
+    description: "gohookbridge - A webhook and https://smee.io forwarder"
     install: |
-      bin.install "gosmee" => "gosmee"
-      output = Utils.popen_read("SHELL=bash #{bin}/gosmee completion bash")
-      (bash_completion/"gosmee").write output
-      output = Utils.popen_read("SHELL=zsh #{bin}/gosmee completion zsh")
-      (zsh_completion/"_gosmee").write output
-      output = Utils.popen_read("SHELL=zsh #{bin}/gosmee completion fish")
-      (fish_completion/"gosmee.fish").write output
+      bin.install "gohookbridge" => "gohookbridge"
+      output = Utils.popen_read("SHELL=bash #{bin}/gohookbridge completion bash")
+      (bash_completion/"gohookbridge").write output
+      output = Utils.popen_read("SHELL=zsh #{bin}/gohookbridge completion zsh")
+      (zsh_completion/"_gohookbridge").write output
+      output = Utils.popen_read("SHELL=zsh #{bin}/gohookbridge completion fish")
+      (fish_completion/"gohookbridge.fish").write output
       prefix.install_metafiles
 checksum:
   name_template: "checksums.txt"
@@ -61,7 +61,7 @@ release:
 
 nfpms:
   - file_name_template: >-
-      gosmee-
+      gohookbridge-
       {{- .Version}}_{{.Os}}-
       {{- if eq .Arch "amd64" }}x86_64
       {{- else if eq .Arch "386" }}i386
@@ -69,21 +69,21 @@ nfpms:
       {{- else if eq .Arch "linux" }}Linux
       {{- else if eq .Arch "windows" }}Windows
       {{- else }}{{ .Arch }}{{ end }}
-    homepage: https://github.com/chmouel/gosmee
-    description: "gosmee - A webhook and https://smee.io forwarder"
+    homepage: https://github.com/webcenter-fr/gohookbridge
+    description: "gohookbridge - A webhook and https://smee.io forwarder"
     maintainer: Chmouel Boudjnah <chmouel@chmouel.com>
-    license: Apache 2.0
+    license: MIT
     formats:
       - apk
       - deb
       - rpm
     bindir: /usr/bin
     contents:
-      - src: ./misc/gosmee-server.service
-        dst: /etc/systemd/system/gosmee-server.service
+      - src: ./misc/gohookbridge-server.service
+        dst: /etc/systemd/system/gohookbridge-server.service
         type: "config|noreplace"
-      - src: ./misc/gosmee.service
-        dst: /etc/systemd/system/gosmee-client.service
+      - src: ./misc/gohookbridge.service
+        dst: /etc/systemd/system/gohookbridge-client.service
         type: "config|noreplace"
 changelog:
   sort: asc
@@ -100,32 +100,32 @@ changelog:
 
 universal_binaries:
   - replace: true
-    name_template: "gosmee"
+    name_template: "gohookbridge"
 
 aurs:
-  - name: gosmee-bin
-    homepage: "https://github.com/chmouel/gosmee"
-    description: "gosmee - A webhook and https://smee.io forwarder"
+  - name: gohookbridge-bin
+    homepage: "https://github.com/webcenter-fr/gohookbridge"
+    description: "gohookbridge - A webhook and https://smee.io forwarder"
     maintainers:
       - "Chmouel Boudjnah <chmouel@chmouel.com>"
-    license: Apache 2.0
+    license: MIT
     private_key: "{{ .Env.AUR_PRIVATE_KEY }}"
-    git_url: ssh://aur@aur.archlinux.org/gosmee-bin.git
+    git_url: ssh://aur@aur.archlinux.org/gohookbridge-bin.git
     package: |-
       # bin
-      install -Dm755 "./gosmee" "${pkgdir}/usr/bin/gosmee"
+      install -Dm755 "./gohookbridge" "${pkgdir}/usr/bin/gohookbridge"
 
       # license
-      install -Dm644 "./LICENSE" "${pkgdir}/usr/share/licenses/gosmee/LICENSE"
+      install -Dm644 "./LICENSE" "${pkgdir}/usr/share/licenses/gohookbridge/LICENSE"
 
       # completions
       mkdir -p "${pkgdir}/usr/share/bash-completion/completions/"
       mkdir -p "${pkgdir}/usr/share/zsh/site-functions/"
 
       for i in zsh bash fish;do
-        ./gosmee completion ${i} > gosmee.${i}
+        ./gohookbridge completion ${i} > gohookbridge.${i}
       done
 
-      install -Dm644 "gosmee.fish" "${pkgdir}/usr/share/fish/vendor_completions.d/gosmee"
-      install -Dm644 "gosmee.bash" "${pkgdir}/usr/share/bash-completion/completions/gosmee"
-      install -Dm644 "gosmee.zsh" "${pkgdir}/usr/share/zsh/site-functions/_gosmee"
+      install -Dm644 "gohookbridge.fish" "${pkgdir}/usr/share/fish/vendor_completions.d/gohookbridge"
+      install -Dm644 "gohookbridge.bash" "${pkgdir}/usr/share/bash-completion/completions/gohookbridge"
+      install -Dm644 "gohookbridge.zsh" "${pkgdir}/usr/share/zsh/site-functions/_gohookbridge"

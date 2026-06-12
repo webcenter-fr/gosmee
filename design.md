@@ -1,4 +1,4 @@
-# Gosmee HA Webhook Relay — Architecture Design Document
+# Gohookbridge HA Webhook Relay — Architecture Design Document
 
 ## Table of Contents
 
@@ -55,7 +55,7 @@ graph TB
         RB_C[Ring Buffer<br/>in-memory]
     end
 
-    CLIENT[gosmee client<br/>SSE subscriber]
+    CLIENT[gohookbridge client<br/>SSE subscriber]
 
     GH -->|POST webhook| LB
     LB --> HTTP_A
@@ -144,7 +144,7 @@ sequenceDiagram
 
 ### NATS — Real-time Webhook Fan-out
 
-Each gosmee instance embeds a `nats-server` in-process. The three servers form a **full mesh cluster** via route connections.
+Each gohookbridge instance embeds a `nats-server` in-process. The three servers form a **full mesh cluster** via route connections.
 
 ```mermaid
 graph LR
@@ -214,7 +214,7 @@ server.Options{
     },
     JetStream: false,                           // core NATS only, no JetStream
     NoLog:    true,                             // suppress NATS logs
-    NoSigs:   true,                             // gosmee handles signals
+    NoSigs:   true,                             // gohookbridge handles signals
 }
 ```
 
@@ -316,11 +316,11 @@ sequenceDiagram
 
 ### SSE Endpoint — Client Subscribe/Push
 
-The SSE endpoint (`GET /events/{channel}`) is how gosmee clients receive webhooks. The handler is modified to drain the ring buffer first, then subscribe to live NATS events.
+The SSE endpoint (`GET /events/{channel}`) is how gohookbridge clients receive webhooks. The handler is modified to drain the ring buffer first, then subscribe to live NATS events.
 
 ```mermaid
 sequenceDiagram
-    participant Client as gosmee client<br/>(SSE subscriber)
+    participant Client as gohookbridge client<br/>(SSE subscriber)
     participant HTTP as HTTP handler<br/>/events/{channel}
     participant RB as Ring Buffer
     participant NATS as NATS subscription<br/>webhook.{channel}
@@ -485,7 +485,7 @@ Covered in [SSE Endpoint section](#sse-endpoint--client-subscribepush) above. Di
 
 ```mermaid
 sequenceDiagram
-    participant Client as gosmee client
+    participant Client as gohookbridge client
     participant B as Instance B (SSE handler)
     participant RB as Ring Buffer (B)
     participant NATS as NATS subscription (B)
@@ -572,7 +572,7 @@ sequenceDiagram
     participant A as Instance A
     participant NATS as NATS Cluster
     participant B as Instance B
-    participant Client as gosmee client
+    participant Client as gohookbridge client
 
     Note over Client: SSE connected to Instance B
 
@@ -603,7 +603,7 @@ sequenceDiagram
     participant Sender as GitHub
     participant NATS as NATS Cluster
     participant RB as Ring Buffer (Instance B)
-    participant Client as gosmee client
+    participant Client as gohookbridge client
 
     Note over Client: NOT connected yet
 
@@ -673,7 +673,7 @@ flowchart TB
 
 ```bash
 # Instance 1
-gosmee server \
+gohookbridge server \
   --address 0.0.0.0 --port 3333 \
   --public-url https://webhook.example.com \
   --raft-dir /data/raft \
@@ -685,10 +685,10 @@ gosmee server \
   --nats-routes nats://10.0.0.2:6222,nats://10.0.0.3:6222 \
   --nats-buffer-ttl 1h \
   --nats-buffer-size 10000 \
-  --bootstrap-config-file /etc/gosmee/bootstrap.yaml
+  --bootstrap-config-file /etc/gohookbridge/bootstrap.yaml
 
 # Instance 2
-gosmee server \
+gohookbridge server \
   --address 0.0.0.0 --port 3333 \
   --public-url https://webhook.example.com \
   --raft-dir /data/raft \
@@ -698,7 +698,7 @@ gosmee server \
   --nats-port 4222 \
   --nats-cluster-port 6222 \
   --nats-routes nats://10.0.0.1:6222,nats://10.0.0.3:6222 \
-  --bootstrap-config-file /etc/gosmee/bootstrap.yaml
+  --bootstrap-config-file /etc/gohookbridge/bootstrap.yaml
 
 # Instance 3 — same pattern
 ```
@@ -718,7 +718,7 @@ gosmee server \
 
 ```mermaid
 flowchart TD
-    START[gosmee server starts] --> CHECK{NATS configured?<br/>--nats-port > 0?}
+    START[gohookbridge server starts] --> CHECK{NATS configured?<br/>--nats-port > 0?}
     CHECK -->|No| LEGACY[Single-instance mode]
     CHECK -->|Yes| NATS_MODE[NATS mode]
 
@@ -751,7 +751,7 @@ flowchart TD
 - Sender (GitHub) will retry the webhook
 
 ### NATS server crash
-- Embedded server process is the same as gosmee → crash kills gosmee
+- Embedded server process is the same as gohookbridge → crash kills gohookbridge
 - Systemd/Kubernetes restarts the pod
 - Raft and NATS both recover from their persisted state
 

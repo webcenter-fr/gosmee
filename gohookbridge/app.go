@@ -1,4 +1,4 @@
-package gosmee
+package gohookbridge
 
 import (
 	"context"
@@ -69,9 +69,9 @@ func getNewHookURL(targetURL string) (string, error) {
 
 func makeapp() *cli.App {
 	app := &cli.App{
-		Name:  "gosmee",
+		Name:  "gohookbridge",
 		Usage: "Forward SMEE url from an external endpoint to a local service",
-		UsageText: `Gosmee can help you reroute webhooks either from https://smee.io or its own server to a local service.
+		UsageText: `Gohookbridge can help you reroute webhooks either from https://smee.io or its own server to a local service.
 Where the server is the source of the webhook, and the client, which you run on your laptop or behind a
 non-publicly accessible endpoint, forward those requests to your local service.`,
 		EnableBashCompletion: true,
@@ -88,7 +88,7 @@ non-publicly accessible endpoint, forward those requests to your local service.`
 			},
 			{
 				Name:  "server",
-				Usage: "Make gosmee a relay server from your external webhook",
+				Usage: "Make gohookbridge a relay server from your external webhook",
 				Action: func(c *cli.Context) error {
 					if !isatty.IsTerminal(os.Stdout.Fd()) {
 						ansi.DisableColors(true)
@@ -125,7 +125,7 @@ non-publicly accessible endpoint, forward those requests to your local service.`
 			},
 			{
 				Name:      "client",
-				UsageText: "gosmee [command options] SMEE_URL LOCAL_SERVICE_URL",
+				UsageText: "gohookbridge [command options] SMEE_URL LOCAL_SERVICE_URL",
 				Usage:     "Make a client from the relay server to your local service",
 				Action: func(c *cli.Context) error {
 					logger, nocolor, err := getLogger(c)
@@ -155,7 +155,7 @@ non-publicly accessible endpoint, forward those requests to your local service.`
 						noReplay = true
 					default:
 						if c.NArg() != 2 {
-							return fmt.Errorf("need at least a smeeURL and a targetURL as arguments, ie: gosmee client https://server.smee.url/aBcdeFghijklmn http://localhost:8080")
+							return fmt.Errorf("need at least a smeeURL and a targetURL as arguments, ie: gohookbridge client https://server.smee.url/aBcdeFghijklmn http://localhost:8080")
 						}
 						smeeURL = c.Args().Get(0)
 						targetURL = c.Args().Get(1)

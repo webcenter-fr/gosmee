@@ -3,11 +3,11 @@
 <plist version="1.0">
   <dict>
     <key>Label</key>
-    <string>com.chmouel.gosmee</string>
+    <string>com.webcenter-fr.gohookbridge</string>
 
     <key>ProgramArguments</key>
     <array>
-      <string>gosmee</string>
+      <string>gohookbridge</string>
       <string>client</string>
       <string>--output</string>
       <string>json</string>

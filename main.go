@@ -4,11 +4,11 @@ import (
 	"log"
 	"os"
 
-	gosmee "github.com/chmouel/gosmee/gosmee"
+	gohookbridge "github.com/webcenter-fr/gohookbridge/gohookbridge"
 )
 
 func main() {
-	if err := gosmee.Run(os.Args); err != nil {
+	if err := gohookbridge.Run(os.Args); err != nil {
 		log.Fatal(err)
 	}
 }

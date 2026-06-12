@@ -2,17 +2,17 @@
 
 ## Security Model and Trust Boundaries
 
-gosmee is a **relay**, not a firewall. It forwards webhook payloads from a public ingress point to clients running in private networks — it does not inspect, filter, or sanitize payload content beyond the controls described in this document.
+gohookbridge is a **relay**, not a firewall. It forwards webhook payloads from a public ingress point to clients running in private networks — it does not inspect, filter, or sanitize payload content beyond the controls described in this document.
 
 ```text
-internet → [gosmee server] → [/login] → [API /admin]
+internet → [gohookbridge server] → [/login] → [API /admin]
                                     ↓
                               [Raft cluster] → [BoltDB]
                                     ↓
-                         SSE stream → [gosmee client] → local service
+                         SSE stream → [gohookbridge client] → local service
 ```
 
-**What gosmee can protect:**
+**What gohookbridge can protect:**
 
 - Webhook authenticity (signature validation, IP allowlisting)
 - Payload confidentiality on the relay stream (end-to-end encryption)
@@ -20,7 +20,7 @@ internet → [gosmee server] → [/login] → [API /admin]
 - **API and admin access via RBAC/ACL (session authentication + permission model)**
 - **Raft-cluster-stored configuration (no live flag/env-var re-reading)**
 
-**What gosmee does not handle by itself:**
+**What gohookbridge does not handle by itself:**
 
 - TLS for the server — terminate TLS at a reverse proxy (nginx, Caddy, etc.)
 - Sanitization of payload content delivered to local services
@@ -48,9 +48,9 @@ internet → [gosmee server] → [/login] → [API /admin]
 
 ## Recommended Baseline
 
-If you do nothing else, apply these controls before deploying gosmee in production, ordered by impact:
+If you do nothing else, apply these controls before deploying gohookbridge in production, ordered by impact:
 
-- [ ] Run gosmee server behind TLS (nginx, Caddy, or similar)
+- [ ] Run gohookbridge server behind TLS (nginx, Caddy, or similar)
 - [ ] Configure projects via Admin UI or `bootstrap.yaml` with webhook signatures and allowed IPs
 - [ ] Set `max_body_size` globally or per-project via `bootstrap.yaml` or Admin UI
 - [ ] Create an admin user in `bootstrap.yaml` on first boot
@@ -71,51 +71,51 @@ IP allowlisting and signature validation are complementary controls. Use both wh
 
 If you know which IP ranges your webhooks will come from, restrict them with `allowed_ips` configured per-project or globally via `bootstrap.yaml` or Admin UI. Requests from other IPs receive a 403 and are logged. The restriction applies only to POST requests — the web UI remains open.
 
-The examples below use `--trust-proxy` because they assume gosmee sits behind a reverse proxy. **Only enable `--trust-proxy` when gosmee is reachable exclusively through a trusted proxy that overwrites the forwarded headers** (see the warning under [Trusting Proxy Headers Safely](#trusting-proxy-headers-safely) below). If gosmee is directly reachable, drop `--trust-proxy` from these commands so the allowlist is enforced against the real connection address.
+The examples below use `--trust-proxy` because they assume gohookbridge sits behind a reverse proxy. **Only enable `--trust-proxy` when gohookbridge is reachable exclusively through a trusted proxy that overwrites the forwarded headers** (see the warning under [Trusting Proxy Headers Safely](#trusting-proxy-headers-safely) below). If gohookbridge is directly reachable, drop `--trust-proxy` from these commands so the allowlist is enforced against the real connection address.
 
 ```shell
 # Accept webhooks from GitHub's ranges only
-gosmee server --trust-proxy \
+gohookbridge server --trust-proxy \
   --allowed-ips 192.30.252.0/22 \
   --allowed-ips 185.199.108.0/22 \
   --allowed-ips 140.82.112.0/20
 
 # GitLab.com
-gosmee server --trust-proxy \
+gohookbridge server --trust-proxy \
   --allowed-ips 35.231.145.151 \
   --allowed-ips 34.74.90.64 \
   --allowed-ips 34.74.226.93
 
 # Bitbucket Cloud
-gosmee server --trust-proxy \
+gohookbridge server --trust-proxy \
   --allowed-ips 34.199.54.113 \
   --allowed-ips 34.232.119.183 \
   --allowed-ips 34.236.25.177 \
   --allowed-ips 35.171.175.212
 ```
 
-Use `--trust-proxy` when gosmee sits behind a reverse proxy so that `X-Forwarded-For` / `X-Real-IP` headers are used for the client IP. Both IPv4 and IPv6 addresses and CIDR ranges are supported. You can also set allowed IPs via the `GOSMEE_ALLOWED_IPS` environment variable (comma-separated) and enable proxy trust via `GOSMEE_TRUST_PROXY`.
+Use `--trust-proxy` when gohookbridge sits behind a reverse proxy so that `X-Forwarded-For` / `X-Real-IP` headers are used for the client IP. Both IPv4 and IPv6 addresses and CIDR ranges are supported. You can also set allowed IPs via the `GOSMEE_ALLOWED_IPS` environment variable (comma-separated) and enable proxy trust via `GOSMEE_TRUST_PROXY`.
 
 Official IP range docs: [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-githubs-ip-addresses) · [GitLab.com](https://docs.gitlab.com/ee/user/gitlab_com/index.html#ipv4-addresses) · [Bitbucket Cloud](https://support.atlassian.com/bitbucket-cloud/docs/what-are-the-bitbucket-cloud-ip-addresses-i-should-use-to-configure-my-corporate-firewall/)
 
 ### Trusting Proxy Headers Safely
 
-When `trust_proxy: true` is set in global config (via `bootstrap.yaml` or Admin UI), gosmee derives the client IP from the `X-Forwarded-For` (first value) and `X-Real-IP` request headers instead of the network connection's source address. These headers are trivially set by any HTTP client.
+When `trust_proxy: true` is set in global config (via `bootstrap.yaml` or Admin UI), gohookbridge derives the client IP from the `X-Forwarded-For` (first value) and `X-Real-IP` request headers instead of the network connection's source address. These headers are trivially set by any HTTP client.
 
-> **Warning:** `--trust-proxy` makes `--allowed-ips` only as trustworthy as whatever sets those headers. If gosmee is reachable directly (not solely through your proxy), an attacker can send `X-Forwarded-For: <an-allowed-ip>` and bypass the allowlist entirely. The same spoofing also forges the client IP shown in logs.
+> **Warning:** `--trust-proxy` makes `--allowed-ips` only as trustworthy as whatever sets those headers. If gohookbridge is reachable directly (not solely through your proxy), an attacker can send `X-Forwarded-For: <an-allowed-ip>` and bypass the allowlist entirely. The same spoofing also forges the client IP shown in logs.
 
 Only enable `--trust-proxy` when **both** of these hold:
 
-- **gosmee is not directly reachable.** Bind it to `localhost` (the default) or an internal interface, or firewall the listening port so the reverse proxy is the only path to it. Do not expose the gosmee port to the public internet while `--trust-proxy` is on.
-- **The proxy overwrites the forwarded headers.** Configure your proxy to *replace* `X-Forwarded-For` / `X-Real-IP` with the real connection address rather than appending to or passing through client-supplied values. A proxy that appends (so a client-controlled value ends up first) is unsafe, because gosmee trusts the first `X-Forwarded-For` entry.
+- **gohookbridge is not directly reachable.** Bind it to `localhost` (the default) or an internal interface, or firewall the listening port so the reverse proxy is the only path to it. Do not expose the gohookbridge port to the public internet while `--trust-proxy` is on.
+- **The proxy overwrites the forwarded headers.** Configure your proxy to *replace* `X-Forwarded-For` / `X-Real-IP` with the real connection address rather than appending to or passing through client-supplied values. A proxy that appends (so a client-controlled value ends up first) is unsafe, because gohookbridge trusts the first `X-Forwarded-For` entry.
 
-If you cannot guarantee both conditions, leave `--trust-proxy` off. Without it, gosmee uses the connection's source address, which cannot be spoofed by the client — though behind a proxy that means every request appears to come from the proxy, so `--allowed-ips` should then contain the proxy's address (or you should enforce source IPs at the proxy/firewall instead). Pair IP allowlisting with `--webhook-signature` so a spoofed or proxy-originated request still fails cryptographic validation.
+If you cannot guarantee both conditions, leave `--trust-proxy` off. Without it, gohookbridge uses the connection's source address, which cannot be spoofed by the client — though behind a proxy that means every request appears to come from the proxy, so `--allowed-ips` should then contain the proxy's address (or you should enforce source IPs at the proxy/firewall instead). Pair IP allowlisting with `--webhook-signature` so a spoofed or proxy-originated request still fails cryptographic validation.
 
 ### Validating Webhook Signatures
 
 Signature validation ensures that incoming webhooks are genuinely from your provider and haven't been tampered with. Enable it by configuring `webhook_signatures` per-project or globally via `bootstrap.yaml` or Admin UI.
 
-gosmee automatically detects the provider from the request headers and validates accordingly:
+gohookbridge automatically detects the provider from the request headers and validates accordingly:
 
 | Provider | Header validated |
 |---|---|
@@ -160,7 +160,7 @@ TLS for the connection is a complement, not a substitute — enable it at your r
 
 ### How End-to-End Encryption Works
 
-gosmee uses **NaCl `box`** (Curve25519 + XSalsa20-Poly1305). For each SSE message on a protected channel, the server generates a fresh ephemeral Curve25519 keypair and a random 24-byte nonce, then seals the payload with `box.Seal` addressed to the recipient's public key. This gives per-message forward secrecy: even if a key is later compromised, past messages cannot be decrypted. The server never has access to plaintext after encryption.
+gohookbridge uses **NaCl `box`** (Curve25519 + XSalsa20-Poly1305). For each SSE message on a protected channel, the server generates a fresh ephemeral Curve25519 keypair and a random 24-byte nonce, then seals the payload with `box.Seal` addressed to the recipient's public key. This gives per-message forward secrecy: even if a key is later compromised, past messages cannot be decrypted. The server never has access to plaintext after encryption.
 
 The wire format is a JSON envelope:
 
@@ -181,13 +181,13 @@ On receipt, the client calls `box.Open` with its static private key and the ephe
 Generate a keypair once and store it locally:
 
 ```shell
-gosmee keygen --key-file ~/.config/gosmee/key.json
+gohookbridge keygen --key-file ~/.config/gohookbridge/key.json
 ```
 
 This writes a `0600`-mode JSON file and prints the public key to stdout in base64 URL-safe format — paste that value into the server's channels config. Then pass the key file when starting the client:
 
 ```shell
-gosmee client --encryption-key-file ~/.config/gosmee/key.json <server-url> <local-url>
+gohookbridge client --encryption-key-file ~/.config/gohookbridge/key.json <server-url> <local-url>
 ```
 
 Keep the key file private. Anyone with the private key can decrypt messages addressed to that keypair.
@@ -209,7 +209,7 @@ Encryption covers the **server-to-client SSE leg only**. Incoming webhook POST b
 | | Web UI and `/new` endpoint |
 | | TLS transport (use a reverse proxy) |
 
-Encryption requires gosmee's own server — smee.io is not supported.
+Encryption requires gohookbridge's own server — smee.io is not supported.
 
 ### Restricting SSE Cross-Origin Access
 
@@ -238,7 +238,7 @@ These controls protect server availability against large or malformed payloads.
 
 ### Payload Size Limits
 
-gosmee enforces a 25 MB limit on incoming webhook bodies by default, matching GitHub's maximum. Raise or lower it by setting `max_body_size` per-project or globally via `bootstrap.yaml` or Admin UI (in bytes):
+gohookbridge enforces a 25 MB limit on incoming webhook bodies by default, matching GitHub's maximum. Raise or lower it by setting `max_body_size` per-project or globally via `bootstrap.yaml` or Admin UI (in bytes):
 
 ```yaml
 # bootstrap.yaml
@@ -250,10 +250,10 @@ global:
 On the client side, the SSE receive buffer defaults to 1 MB. If you're forwarding large payloads, increase it to match:
 
 ```shell
-gosmee client --sse-buffer-size 5242880 <SMEE_URL> <TARGET_URL>  # 5 MB
+gohookbridge client --sse-buffer-size 5242880 <SMEE_URL> <TARGET_URL>  # 5 MB
 ```
 
-Raising these limits increases memory consumption proportionally. A server with a very high `--max-body-size` is also a more attractive DoS target. If you run gosmee in Kubernetes, update the memory `requests` and `limits` in your deployment manifests when you change these values, or Pods may be OOMKilled under load.
+Raising these limits increases memory consumption proportionally. A server with a very high `--max-body-size` is also a more attractive DoS target. If you run gohookbridge in Kubernetes, update the memory `requests` and `limits` in your deployment manifests when you change these values, or Pods may be OOMKilled under load.
 
 ### Channel Name Length Limit
 
@@ -284,7 +284,7 @@ Webhook secrets are stored in the Raft store (per-project or globally). Rotate t
 
 ### Rotating Encryption Keys
 
-Generate a new keypair with `gosmee keygen`, add the new public key to the project's `encryption_public_keys` in the Admin UI or API, and redistribute the new key file to clients out-of-band. Once all clients have switched to the new keypair, remove the old public key. There is no built-in key rotation — this process is manual.
+Generate a new keypair with `gohookbridge keygen`, add the new public key to the project's `encryption_public_keys` in the Admin UI or API, and redistribute the new key file to clients out-of-band. Once all clients have switched to the new keypair, remove the old public key. There is no built-in key rotation — this process is manual.
 
 ### What to Monitor in Server Logs
 
@@ -378,7 +378,7 @@ NATS inter-node cluster routes use TCP (not TLS in the current implementation).
 
 ## Setup Mode
 
-On first boot with no users, gosmee enters a **5-minute setup window** during which the Admin API is accessible without authentication. This allows the initial admin user to be created (either via `bootstrap.yaml` or the first API call). After the setup window expires, all API requests require a valid session.
+On first boot with no users, gohookbridge enters a **5-minute setup window** during which the Admin API is accessible without authentication. This allows the initial admin user to be created (either via `bootstrap.yaml` or the first API call). After the setup window expires, all API requests require a valid session.
 
 To re-enter setup mode, stop the server, delete the Raft data directory, and restart.
 
@@ -386,4 +386,4 @@ To re-enter setup mode, stop the server, delete the Raft data directory, and res
 
 ## Reporting Vulnerabilities
 
-Please report security issues by opening a [GitHub issue](https://github.com/chmouel/gosmee/issues). For sensitive disclosures, use GitHub's private vulnerability reporting feature on the Security tab. RBAC permission bypass bugs (such as context key type mismatches) are considered critical severity.
+Please report security issues by opening a [GitHub issue](https://github.com/webcenter-fr/gohookbridge/issues). For sensitive disclosures, use GitHub's private vulnerability reporting feature on the Security tab. RBAC permission bypass bugs (such as context key type mismatches) are considered critical severity.

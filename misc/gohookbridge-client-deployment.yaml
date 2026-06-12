@@ -1,11 +1,11 @@
-# Gosmee Client Kubernetes Deployment
+# Gohookbridge Client Kubernetes Deployment
 #
-# This manifest deploys the gosmee client component that connects to a gosmee server
+# This manifest deploys the gohookbridge client component that connects to a gohookbridge server
 # (either your own or smee.io) and forwards webhook events to an internal service
 # within your Kubernetes cluster.
 #
 # Configuration:
-# - Specify the gosmee server URL as the first argument (https://yourserver.example.com/your-channel)
+# - Specify the gohookbridge server URL as the first argument (https://yourserver.example.com/your-channel)
 # - Specify the internal service URL as the second argument (http://your-internal-service.namespace:8080)
 # - The --saveDir flag enables saving webhook payloads to /tmp/save for later inspection
 # - The --health-port flag exposes a health endpoint for Kubernetes probes
@@ -16,28 +16,28 @@
 # - An emptyDir volume is mounted at /tmp to allow for saving webhook payloads
 #
 # Usage:
-# kubectl apply -f gosmee-client-deployment.yaml
+# kubectl apply -f gohookbridge-client-deployment.yaml
 
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: gosmee-client
+  name: gohookbridge-client
   labels:
-    app: gosmee-client
+    app: gohookbridge-client
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: gosmee-client
+      app: gohookbridge-client
   template:
     metadata:
       labels:
-        app: gosmee-client
+        app: gohookbridge-client
     spec:
       containers:
-        - image: ghcr.io/chmouel/gosmee:main
+        - image: ghcr.io/webcenter-fr/gohookbridge:main
           imagePullPolicy: Always
-          name: gosmee-client
+          name: gohookbridge-client
           args:
             [
               "client",
@@ -91,7 +91,7 @@ spec:
 # apiVersion: v1
 # kind: Service
 # metadata:
-#   name: gosmee-client-health
+#   name: gohookbridge-client-health
 # spec:
 #   ports:
 #     - name: health
@@ -99,5 +99,5 @@ spec:
 #       protocol: TCP
 #       targetPort: 8081
 #   selector:
-#     app: gosmee-client
+#     app: gohookbridge-client
 #   type: ClusterIP

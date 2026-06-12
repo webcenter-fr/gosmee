@@ -1,1 +1,1 @@
-package gosmee
+package gohookbridge

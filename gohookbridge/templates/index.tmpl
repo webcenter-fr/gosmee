@@ -4,7 +4,7 @@
 <head>
     <meta charset='utf-8'>
     <meta http-equiv='X-UA-Compatible' content='IE=edge'>
-    <title>Gosmee - Webhook Forwarder</title>
+    <title>Gohookbridge - Webhook Forwarder</title>
     <meta name='viewport' content='width=device-width, initial-scale=1'>
     <link rel="icon" href="/favicon.ico" type="image/svg+xml">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
@@ -605,7 +605,7 @@
         <div class="hero">
             <h1>
                 <i class="fas fa-exchange-alt"></i>
-                Gosmee Webhooks
+                Gohookbridge Webhooks
             </h1>
             <p>Forwarding webhooks from {{ .URL }}</p>
         </div>
@@ -633,17 +633,17 @@
             <div class="steps" id="instructions-container">
                 <div class="step">
                     <div class="step-number">1</div>
-                    <h2><i class="fas fa-download"></i> Install Gosmee Client</h2>
+                    <h2><i class="fas fa-download"></i> Install Gohookbridge Client</h2>
                     <p>If you haven't already, install the client:</p>
                     <div class="code-block">
-                        brew tap chmouel/gosmee https://github.com/chmouel/gosmee<br>
-                        brew install gosmee
+                        brew tap webcenter-fr/gohookbridge https://github.com/webcenter-fr/gohookbridge<br>
+                        brew install gohookbridge
                         <button class="copy-btn"
-                            onclick="copyText('brew tap chmouel/gosmee https://github.com/chmouel/gosmee && brew install gosmee')">
+                            onclick="copyText('brew tap webcenter-fr/gohookbridge https://github.com/webcenter-fr/gohookbridge && brew install gohookbridge')">
                             📋
                         </button>
                     </div>
-                    <p>Or see <a href="https://github.com/chmouel/gosmee/?tab=readme-ov-file#-install" target="_blank">
+                    <p>Or see <a href="https://github.com/webcenter-fr/gohookbridge/?tab=readme-ov-file#-install" target="_blank">
                             the detailed installation guide
                         </a>.</p>
                 </div>
@@ -665,8 +665,8 @@
                     <h2><i class="fas fa-terminal"></i> Start Forwarding Locally</h2>
                     <p>Run this command on your machine:</p>
                     <div class="code-block">
-                        gosmee client {{ .URL }} http://localhost:8080
-                        <button class="copy-btn" onclick="copyText('gosmee client {{ .URL }} http://localhost:8080')">
+                        gohookbridge client {{ .URL }} http://localhost:8080
+                        <button class="copy-btn" onclick="copyText('gohookbridge client {{ .URL }} http://localhost:8080')">
                             📋
                         </button>
                     </div>
@@ -688,8 +688,8 @@
 
         <div class="footer">
             {{ .Footer }} •
-            <a href="https://github.com/chmouel/gosmee/releases/v{{ .Version }}" target="_blank">
-                <i class="fab fa-github"></i> Gosmee v{{ .Version }}
+            <a href="https://github.com/webcenter-fr/gohookbridge/releases/v{{ .Version }}" target="_blank">
+                <i class="fab fa-github"></i> Gohookbridge v{{ .Version }}
             </a>
         </div>
     </div>
@@ -1077,11 +1077,11 @@
 
         // Function to get replay token (from sessionStorage or prompt)
         function getReplayToken() {
-            let token = sessionStorage.getItem('gosmee-replay-token');
+            let token = sessionStorage.getItem('gohookbridge-replay-token');
             if (!token) {
                 token = prompt('Enter replay token (leave empty if server does not require authentication):');
                 if (token) {
-                    sessionStorage.setItem('gosmee-replay-token', token);
+                    sessionStorage.setItem('gohookbridge-replay-token', token);
                 }
             }
             return token;
@@ -1158,7 +1158,7 @@
                     if (!response.ok) {
                         if (response.status === 401) {
                             // Token was invalid, clear it and prompt again
-                            sessionStorage.removeItem('gosmee-replay-token');
+                            sessionStorage.removeItem('gohookbridge-replay-token');
                             throw new Error('Invalid replay token. Please try again.');
                         }
                         throw new Error(`Replay failed: ${response.status} ${response.statusText}`);

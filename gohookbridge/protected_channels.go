@@ -1,10 +1,10 @@
-package gosmee
+package gohookbridge
 
 import (
 	"fmt"
 	"os"
 
-	"github.com/chmouel/gosmee/gosmee/store"
+	"github.com/webcenter-fr/gohookbridge/gohookbridge/store"
 )
 
 type ProtectedChannels = store.ProtectedChannels

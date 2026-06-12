@@ -1,4 +1,4 @@
-package gosmee
+package gohookbridge
 
 import (
 	"bytes"
@@ -356,7 +356,7 @@ func runExecCommand(ctx context.Context, rd *replayDataOpts, logger *slog.Logger
 	}
 
 	// Write payload body to a temporary file
-	payloadFile, err := os.CreateTemp("", "gosmee-payload-*.json")
+	payloadFile, err := os.CreateTemp("", "gohookbridge-payload-*.json")
 	if err != nil {
 		return fmt.Errorf("failed to create payload temp file: %w", err)
 	}
@@ -372,7 +372,7 @@ func runExecCommand(ctx context.Context, rd *replayDataOpts, logger *slog.Logger
 	if err != nil {
 		return fmt.Errorf("failed to marshal headers: %w", err)
 	}
-	headersFile, err := os.CreateTemp("", "gosmee-headers-*.json")
+	headersFile, err := os.CreateTemp("", "gohookbridge-headers-*.json")
 	if err != nil {
 		return fmt.Errorf("failed to create headers temp file: %w", err)
 	}
@@ -556,7 +556,7 @@ func checkServerVersion(serverURL string, clientVersion string, logger *slog.Log
 				isClientOutdated := isOlderVersion(clientParts, serverParts)
 
 				if isClientOutdated {
-					errMsg := fmt.Sprintf("%sClient version %s is too old. Server version is %s. Please upgrade your gosmee client.",
+					errMsg := fmt.Sprintf("%sClient version %s is too old. Server version is %s. Please upgrade your gohookbridge client.",
 						emoji("⛔", "red+b", decorate),
 						ansi.Color(clientVersion, "blue+b"),
 						ansi.Color(serverVersion, "blue+b"))
@@ -628,7 +628,7 @@ func prepareSubscription(smeeURL, encryptionKeyFile string) (channel string, sse
 
 	if strings.HasPrefix(smeeURL, "https://smee.io") {
 		if encryptionKeyFile != "" {
-			return "", "", nil, fmt.Errorf("client key files are only supported with gosmee server URLs, not https://smee.io")
+			return "", "", nil, fmt.Errorf("client key files are only supported with gohookbridge server URLs, not https://smee.io")
 		}
 		return smeeChannel, smeeURL, nil, nil
 	}
@@ -656,7 +656,7 @@ func prepareSubscription(smeeURL, encryptionKeyFile string) (channel string, sse
 
 func (c goSmee) clientSetup() error {
 	version := strings.TrimSpace(string(Version))
-	s := fmt.Sprintf("%sStarting gosmee client version: %s", emoji("⇉", "green+b", c.replayDataOpts.decorate), version)
+	s := fmt.Sprintf("%sStarting gohookbridge client version: %s", emoji("⇉", "green+b", c.replayDataOpts.decorate), version)
 	c.logger.InfoContext(context.Background(), s)
 
 	// Check server version compatibility
@@ -669,7 +669,7 @@ func (c goSmee) clientSetup() error {
 		return err
 	}
 	if privateKey != nil {
-		c.logger.InfoContext(context.Background(), fmt.Sprintf("%sProtected channel mode enabled for gosmee SSE transport", emoji("🔐", "green+b", c.replayDataOpts.decorate)))
+		c.logger.InfoContext(context.Background(), fmt.Sprintf("%sProtected channel mode enabled for gohookbridge SSE transport", emoji("🔐", "green+b", c.replayDataOpts.decorate)))
 	}
 
 	client := sse.NewClient(sseURL, sse.ClientMaxBufferSize(c.replayDataOpts.sseBufferSize))
@@ -680,7 +680,7 @@ func (c goSmee) clientSetup() error {
 	expBackoff.MaxElapsedTime = 0 // Setting this to 0 means it will retry forever
 	client.ReconnectStrategy = expBackoff
 	c.logger.InfoContext(context.Background(), fmt.Sprintf("%sConfigured reconnection strategy to retry indefinitely", emoji("⇉", "blue+b", c.replayDataOpts.decorate)))
-	client.Headers["User-Agent"] = fmt.Sprintf("gosmee/%s", version)
+	client.Headers["User-Agent"] = fmt.Sprintf("gohookbridge/%s", version)
 	client.Headers["X-Accel-Buffering"] = "no"
 
 	return client.Subscribe(channel, func(msg *sse.Event) {
