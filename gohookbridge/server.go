@@ -154,20 +154,33 @@ func effectivePublicURL(publicURL, portAddr string, sslEnabled bool) string {
 	return fmt.Sprintf("%s%s", scheme, portAddr)
 }
 
-func showNewURL(publicURL string, protectedChannels *store.ProtectedChannels) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		url := fmt.Sprintf("%s/%s", publicURL, nextPlaintextChannel(protectedChannels))
+func requestBaseURL(r *http.Request, explicitPublicURL, portAddr string, sslEnabled bool) string {
+	if explicitPublicURL != "" {
+		return explicitPublicURL
+	}
+	scheme := "http://"
+	if sslEnabled {
+		scheme = "https://"
+	}
+	return scheme + r.Host
+}
+
+func showNewURL(explicitPublicURL, portAddr string, sslEnabled bool, protectedChannels *store.ProtectedChannels) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		baseURL := requestBaseURL(r, explicitPublicURL, portAddr, sslEnabled)
+		url := fmt.Sprintf("%s/%s", baseURL, nextPlaintextChannel(protectedChannels))
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusOK)
 		fmt.Fprintf(w, "%s\n", url)
 	}
 }
 
-func serveIndex(publicURL, footer string, protectedChannels *store.ProtectedChannels) http.HandlerFunc {
+func serveIndex(explicitPublicURL, portAddr string, sslEnabled bool, footer string, protectedChannels *store.ProtectedChannels) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		channel := chi.URLParam(r, "channel")
 		if channel == "" {
-			http.Redirect(w, r, fmt.Sprintf("%s/%s", publicURL, nextPlaintextChannel(protectedChannels)), http.StatusFound)
+			baseURL := requestBaseURL(r, explicitPublicURL, portAddr, sslEnabled)
+			http.Redirect(w, r, fmt.Sprintf("%s/%s", baseURL, nextPlaintextChannel(protectedChannels)), http.StatusFound)
 			return
 		}
 		if protectedChannels.Has(channel) {
@@ -175,7 +188,8 @@ func serveIndex(publicURL, footer string, protectedChannels *store.ProtectedChan
 			return
 		}
 
-		url := fmt.Sprintf("%s/%s", publicURL, channel)
+		baseURL := requestBaseURL(r, explicitPublicURL, portAddr, sslEnabled)
+		url := fmt.Sprintf("%s/%s", baseURL, channel)
 		eventsURL := fmt.Sprintf("/events/%s", channel)
 
 		t, err := template.New("index").Parse(string(indexTmpl))
@@ -683,7 +697,7 @@ func serve(c *cli.Context) error {
 		}
 	}
 
-	publicURL := c.String("public-url")
+	explicitPublicURL := c.String("public-url")
 
 	rs, err := store.NewRaftStore(store.RaftConfig{
 		Dir:           c.String("raft-dir"),
@@ -724,7 +738,7 @@ func serve(c *cli.Context) error {
 	certKey := c.String("tls-key")
 	sslEnabled := certFile != "" && certKey != ""
 	portAddr := fmt.Sprintf("%s:%d", c.String("address"), c.Int("port"))
-	publicURL = effectivePublicURL(publicURL, portAddr, sslEnabled)
+	publicURL := effectivePublicURL(explicitPublicURL, portAddr, sslEnabled)
 
 	mainRouter := chi.NewRouter()
 	restrictedRouter := chi.NewRouter()
@@ -803,8 +817,9 @@ func serve(c *cli.Context) error {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
+			baseURL := requestBaseURL(r, explicitPublicURL, portAddr, sslEnabled)
 			varmap := map[string]any{
-				"PublicURL": publicURL,
+				"PublicURL": baseURL,
 				"Version":   strings.TrimSpace(string(Version)),
 			}
 			if err := t.Execute(w, varmap); err != nil {
@@ -816,9 +831,9 @@ func serve(c *cli.Context) error {
 	// Protected GET routes (dynamic auth)
 	mainRouter.Group(func(r chi.Router) {
 		r.Use(RequireAuthDynamic(rs))
-		r.Get("/", serveIndex(publicURL, footer, protectedChannels))
-		r.Get(channelPath, serveIndex(publicURL, footer, protectedChannels))
-		r.Get("/new", showNewURL(publicURL, protectedChannels))
+		r.Get("/", serveIndex(explicitPublicURL, portAddr, sslEnabled, footer, protectedChannels))
+		r.Get(channelPath, serveIndex(explicitPublicURL, portAddr, sslEnabled, footer, protectedChannels))
+		r.Get("/new", showNewURL(explicitPublicURL, portAddr, sslEnabled, protectedChannels))
 	})
 
 	// POST routes on restricted router
